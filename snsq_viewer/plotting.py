@@ -29,11 +29,8 @@ def _base_map_axes(figsize=(13, 8.5), dpi=150):
     ax = plt.axes(projection=ccrs.LambertConformal(central_longitude=-100.0, central_latitude=38.5))
     ax.set_extent(MAP_EXTENT, crs=ccrs.PlateCarree())
 
-    ax.add_feature(cfeature.LAND, edgecolor="none", facecolor="#f5f5f5")
-    ax.add_feature(cfeature.OCEAN, edgecolor="none", facecolor="#d9f0f2")
-    ax.add_feature(cfeature.COASTLINE, linewidth=0.8, edgecolor="#333333")
-    ax.add_feature(cfeature.BORDERS, linewidth=0.8, edgecolor="#333333")
-    ax.add_feature(cfeature.STATES, linewidth=0.5, edgecolor="#555555")
+    ax.add_feature(cfeature.LAND, edgecolor="none", facecolor="#f5f5f5", zorder=1)
+    ax.add_feature(cfeature.OCEAN, edgecolor="none", facecolor="#d9f0f2", zorder=1)
 
     urban = cfeature.NaturalEarthFeature(
         category="cultural",
@@ -43,6 +40,7 @@ def _base_map_axes(figsize=(13, 8.5), dpi=150):
         edgecolor="#999999",
         linewidth=0.3,
         alpha=0.55,
+        zorder=1,
     )
     roads = cfeature.NaturalEarthFeature(
         category="cultural",
@@ -52,74 +50,81 @@ def _base_map_axes(figsize=(13, 8.5), dpi=150):
         edgecolor="#e65c00",
         linewidth=0.7,
         alpha=0.2,
+        zorder=1,
     )
     ax.add_feature(urban)
     ax.add_feature(roads)
+
+    ax.add_feature(cfeature.STATES, linewidth=0.55, edgecolor="#444444", zorder=4)
+    ax.add_feature(cfeature.COASTLINE, linewidth=0.85, edgecolor="#111111", zorder=5)
+    ax.add_feature(cfeature.BORDERS, linewidth=0.85, edgecolor="#111111", zorder=5)
     return fig, ax
 
 
-def _overlay_theta_and_mslp(ax, lons: np.ndarray, lats: np.ndarray, theta_k: np.ndarray | None, mslp_hpa: np.ndarray | None):
-    """Overlay surface potential temperature (theta, K) and MSL pressure (hPa) baroclinic contours."""
-    pc = ccrs.PlateCarree()
-    if theta_k is not None:
-        theta_smooth = gaussian_filter(theta_k, sigma=1.5)
-        cs_th = ax.contour(
-            lons,
-            lats,
-            theta_smooth,
-            levels=np.arange(250.0, 315.0, 3.0),
-            colors="#b2182b",
-            linewidths=0.75,
-            linestyles="--",
-            transform=pc,
-        )
-        ax.clabel(cs_th, fmt="%d K", fontsize=7, inline=True)
+def _overlay_mslp(ax, lons: np.ndarray, lats: np.ndarray, mslp_hpa: np.ndarray | None):
+    """Overlay mean sea-level pressure (MSLP, hPa) contours without surface theta."""
+    if mslp_hpa is None:
+        return
+    clean_mslp = np.nan_to_num(np.asarray(mslp_hpa, dtype=float), nan=np.nan)
+    if not np.any(np.isfinite(clean_mslp)):
+        return
+    mslp_smooth = gaussian_filter(np.nan_to_num(clean_mslp, nan=1013.25), sigma=2.0)
+    cs_p = ax.contour(
+        lons,
+        lats,
+        mslp_smooth,
+        levels=np.arange(960.0, 1050.0, 4.0),
+        colors="#111111",
+        linewidths=1.0,
+        transform=ccrs.PlateCarree(),
+        zorder=3,
+    )
+    ax.clabel(cs_p, fmt="%d", fontsize=7.5, inline=True)
 
-    if mslp_hpa is not None:
-        mslp_smooth = gaussian_filter(mslp_hpa, sigma=2.0)
-        cs_p = ax.contour(
-            lons,
-            lats,
-            mslp_smooth,
-            levels=np.arange(960.0, 1050.0, 4.0),
-            colors="#111111",
-            linewidths=1.0,
-            transform=pc,
-        )
-        ax.clabel(cs_p, fmt="%d", fontsize=7.5, inline=True)
+
+def _sanitize_for_plot(grid_2d: np.ndarray, sigma: float = 1.5):
+    arr = np.asarray(grid_2d, dtype=float)
+    is_masked = np.ma.isMaskedArray(grid_2d)
+    mask = np.ma.getmaskarray(grid_2d) if is_masked else np.zeros(arr.shape, dtype=bool)
+    invalid = ~np.isfinite(arr)
+    combined_mask = mask | invalid
+
+    filled = np.where(combined_mask, 0.0, arr)
+    out = gaussian_filter(filled, sigma=sigma) if sigma and sigma > 0 else filled
+    if np.any(combined_mask):
+        out = np.ma.masked_where(combined_mask, out)
+    return out
 
 
 def plot_snsq_grid(
     lons: np.ndarray,
     lats: np.ndarray,
     snsq_grid: np.ndarray,
-    theta_grid: np.ndarray | None,
     mslp_grid: np.ndarray | None,
     title: str,
     subtitle: str,
     out_path: str,
     sigma: float = 1.5,
 ):
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
     fig, ax = _base_map_axes()
 
-    smoothed = gaussian_filter(np.asarray(snsq_grid, dtype=float), sigma=sigma)
-    if np.ma.isMaskedArray(snsq_grid):
-        smoothed = np.ma.masked_where(np.ma.getmaskarray(snsq_grid), smoothed)
+    plotted = _sanitize_for_plot(snsq_grid, sigma=sigma)
 
     cs = ax.contourf(
         lons,
         lats,
-        smoothed,
+        plotted,
         levels=SNSQ_BOUNDS,
         cmap=SNSQ_CMAP,
         norm=SNSQ_NORM,
         transform=ccrs.PlateCarree(),
-        alpha=0.82,
+        alpha=0.85,
         extend="max",
+        zorder=2,
     )
 
-    _overlay_theta_and_mslp(ax, lons, lats, theta_grid, mslp_grid)
+    _overlay_mslp(ax, lons, lats, mslp_grid)
 
     cbar = plt.colorbar(
         cs,
@@ -142,7 +147,7 @@ def plot_snsq_grid(
 def generate_deterministic_plots(run_data: dict, out_root: str = "docs/maps"):
     """
     Generate 1-hr step maps, 1-hr/3-hr/6-hr/24-hr composites, and full-runtime
-    maximum composite maps for a deterministic model (RRFS, HRRR, GFS).
+    maximum composite maps for a deterministic model (RRFS, HRRR, GFS) with MSLP contours.
     """
     model_key = run_data["model_key"]
     label = run_data["label"]
@@ -151,10 +156,13 @@ def generate_deterministic_plots(run_data: dict, out_root: str = "docs/maps"):
     lons = run_data["lons"]
     steps: dict[int, dict[str, np.ndarray]] = run_data["steps"]
 
+    if not steps:
+        return
+
     model_dir = os.path.join(out_root, model_key, init_dt.strftime("%Y%m%d_%HZ"))
     sorted_fxx = sorted(steps.keys())
 
-    # 1. 1-hr forecast hour maps (and 1-hr composites)
+    # 1. 1-hr forecast hour maps
     for fxx in sorted_fxx:
         d = steps[fxx]
         vtime = init_dt + timedelta(hours=fxx)
@@ -162,10 +170,9 @@ def generate_deterministic_plots(run_data: dict, out_root: str = "docs/maps"):
             lons,
             lats,
             d["snsq_masked"],
-            d["theta_sfc"],
-            d["mslp"],
+            d.get("mslp"),
             title=f"{label} Snow Squall Parameter (1-hr Step F{fxx:03d}) — Init {init_dt:%Y-%m-%d %H}Z",
-            subtitle=f"Valid {vtime:%Y-%m-%d %H:%M UTC} | Contours: Theta (K, dashed red), MSLP (hPa, solid black)",
+            subtitle=f"Valid {vtime:%Y-%m-%d %H:%M UTC} | Contours: MSLP (hPa, solid black)",
             out_path=os.path.join(model_dir, "1hr", f"snsq_{model_key}_{init_dt:%Y%m%d%H}_f{fxx:03d}.png"),
         )
 
@@ -176,28 +183,24 @@ def generate_deterministic_plots(run_data: dict, out_root: str = "docs/maps"):
         win_dir = os.path.join(model_dir, win_name)
         for start_fxx in range(0, max(sorted_fxx) + 1, win_hours):
             end_fxx = start_fxx + win_hours
-            window_snsq = [
-                steps[k]["snsq"] for k in sorted_fxx if start_fxx <= k < end_fxx
-            ]
-            if not window_snsq:
+            window_keys = [k for k in sorted_fxx if start_fxx <= k < end_fxx]
+            if not window_keys:
                 continue
-            window_mask = np.logical_and.reduce(
-                [steps[k]["rh_0_2km"] < 60.0 for k in sorted_fxx if start_fxx <= k < end_fxx]
-            )
+            window_snsq = [steps[k]["snsq"] for k in window_keys]
+            window_mask = np.logical_and.reduce([steps[k]["rh_0_2km"] < 60.0 for k in window_keys])
             comp_max = np.ma.masked_where(
                 window_mask, np.nanmax(np.stack(window_snsq, axis=0), axis=0)
             )
-            anchor_step = max([k for k in sorted_fxx if start_fxx <= k < end_fxx])
+            anchor_step = max(window_keys)
             v_start = init_dt + timedelta(hours=start_fxx)
             v_end = init_dt + timedelta(hours=end_fxx)
             plot_snsq_grid(
                 lons,
                 lats,
                 comp_max,
-                steps[anchor_step]["theta_sfc"],
-                steps[anchor_step]["mslp"],
+                steps[anchor_step].get("mslp"),
                 title=f"{label} {win_name.upper()} Max Composite SNSQ — Init {init_dt:%Y-%m-%d %H}Z",
-                subtitle=f"Window {v_start:%m/%d %H}Z to {v_end:%m/%d %H}Z | Theta & MSLP at F{anchor_step:03d}",
+                subtitle=f"Window {v_start:%m/%d %H}Z to {v_end:%m/%d %H}Z | MSLP (hPa) at F{anchor_step:03d}",
                 out_path=os.path.join(win_dir, f"comp_{win_name}_f{start_fxx:03d}_f{end_fxx:03d}.png"),
             )
 
@@ -212,53 +215,63 @@ def generate_deterministic_plots(run_data: dict, out_root: str = "docs/maps"):
         lons,
         lats,
         full_max,
-        steps[last_fxx]["theta_sfc"],
-        steps[last_fxx]["mslp"],
+        steps[last_fxx].get("mslp"),
         title=f"{label} Full Runtime Max Composite SNSQ (F000-F{last_fxx:03d}) — Init {init_dt:%Y-%m-%d %H}Z",
-        subtitle=f"Valid through {v_end_full:%Y-%m-%d %H:%M UTC} | Contours: Theta (K) & MSLP (hPa)",
+        subtitle=f"Valid through {v_end_full:%Y-%m-%d %H:%M UTC} | Contours: MSLP (hPa)",
         out_path=os.path.join(model_dir, "full_runtime", f"comp_full_{model_key}_{init_dt:%Y%m%d%H}.png"),
     )
 
 
 def generate_refs_ensemble_plots(ens_data: dict, out_root: str = "docs/maps"):
-    """Plot REFS (M01-M05 + RRFS + HRRR + lagged runs) 24-hr mean, max, and exceedance probabilities."""
+    """Plot REFS (M01-M05 + RRFS + HRRR + lagged runs) 24-hr mean, max, min, and exceedance probabilities."""
     lats = ens_data["lats"]
     lons = ens_data["lons"]
     v_start: datetime = ens_data["valid_start"]
     v_end: datetime = ens_data["valid_end"]
-    n_mem = ens_data["n_members"]
+    n_mem = int(ens_data.get("n_members", 0))
+    member_labels = ens_data.get("member_labels") or []
+
+    if n_mem <= 2:
+        print(f"Warning: REFS ensemble plot count is low (N={n_mem}); members present: {member_labels}")
 
     ens_dir = os.path.join(out_root, "refs_ensemble", v_start.strftime("%Y%m%d_%HZ"))
     os.makedirs(ens_dir, exist_ok=True)
-    window_str = f"24-hr Window: {v_start:%Y-%m-%d %H}Z to {v_end:%Y-%m-%d %H}Z (N={n_mem} members)"
+    member_note = f" [{', '.join(member_labels)}]" if member_labels else ""
+    window_str = f"24-hr Window: {v_start:%Y-%m-%d %H}Z to {v_end:%Y-%m-%d %H}Z (N={n_mem} members{member_note})"
 
-    # 24-hr Ensemble Mean
     plot_snsq_grid(
         lons,
         lats,
         ens_data["ens_mean"],
-        None,
-        None,
+        ens_data.get("mslp"),
         title="REFS Ensemble (M01-M05 + RRFS + HRRR + Lagged) 24-hr Mean SNSQ",
         subtitle=window_str,
         out_path=os.path.join(ens_dir, "refs_24hr_mean.png"),
     )
 
-    # 24-hr Ensemble Max
     plot_snsq_grid(
         lons,
         lats,
         ens_data["ens_max"],
-        None,
-        None,
+        ens_data.get("mslp"),
         title="REFS Ensemble (M01-M05 + RRFS + HRRR + Lagged) 24-hr Max SNSQ",
         subtitle=window_str,
         out_path=os.path.join(ens_dir, "refs_24hr_max.png"),
     )
 
-    # Exceedance probabilities: >0.1, >0.5, >1.0, >2.0, >3.0, >4.0, >5.0
+    if "ens_min" in ens_data and ens_data["ens_min"] is not None:
+        plot_snsq_grid(
+            lons,
+            lats,
+            ens_data["ens_min"],
+            ens_data.get("mslp"),
+            title="REFS Ensemble (M01-M05 + RRFS + HRRR + Lagged) 24-hr Min SNSQ",
+            subtitle=window_str,
+            out_path=os.path.join(ens_dir, "refs_24hr_min.png"),
+        )
+
     for thresh in PROB_THRESHOLDS:
-        prob_grid = gaussian_filter(np.asarray(ens_data["probs"][thresh], dtype=float), sigma=1.5)
+        prob_grid = _sanitize_for_plot(ens_data["probs"][thresh], sigma=1.5)
         fig, ax = _base_map_axes()
         cs = ax.contourf(
             lons,
@@ -269,7 +282,9 @@ def generate_refs_ensemble_plots(ens_data: dict, out_root: str = "docs/maps"):
             norm=PROB_NORM,
             transform=ccrs.PlateCarree(),
             alpha=0.85,
+            zorder=2,
         )
+        _overlay_mslp(ax, lons, lats, ens_data.get("mslp"))
         cbar = plt.colorbar(
             cs,
             ax=ax,
