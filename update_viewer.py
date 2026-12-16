@@ -4,7 +4,7 @@ import json
 import os
 
 from snsq_viewer.config import latest_synoptic_dt
-from snsq_viewer.ensemble import build_refs_24hr_ensemble
+from snsq_viewer.ensemble import ENSEMBLE_STEP_OFFSETS_HOURS, build_refs_24hr_ensemble_windows
 from snsq_viewer.models import run_deterministic_model
 from snsq_viewer.plotting import generate_deterministic_plots, generate_refs_ensemble_plots
 
@@ -51,21 +51,28 @@ def main():
                     if fname.endswith(".png"):
                         generated_files.append(os.path.relpath(os.path.join(root, fname), "docs").replace("\\", "/"))
 
-    ens_data = build_refs_24hr_ensemble(
+    ens_windows = build_refs_24hr_ensemble_windows(
         reference_dt=ref_dt,
         det_runs=det_runs,
-        target_valid_start=ref_dt,
+        step_offsets_hours=ENSEMBLE_STEP_OFFSETS_HOURS,
+        window_hours=24,
     )
-    if ens_data is not None:
-        generate_refs_ensemble_plots(ens_data, out_root=args.out_dir)
-        e_dir = os.path.join(args.out_dir, "refs_ensemble", ens_data["valid_start"].strftime("%Y%m%d_%HZ"))
-        for fname in sorted(os.listdir(e_dir)):
-            if fname.endswith(".png"):
-                generated_files.append(os.path.relpath(os.path.join(e_dir, fname), "docs").replace("\\", "/"))
+    for ens_win in ens_windows:
+        generate_refs_ensemble_plots(ens_win, out_root=args.out_dir)
+        step_tag = f"f{ens_win['start_offset_hr']:03d}_f{ens_win['end_offset_hr']:03d}"
+        e_dir = os.path.join(args.out_dir, "refs_ensemble", ref_dt.strftime("%Y%m%d_%HZ"), step_tag)
+        if os.path.isdir(e_dir):
+            for fname in sorted(os.listdir(e_dir)):
+                if fname.endswith(".png"):
+                    rel = os.path.relpath(os.path.join(e_dir, fname), "docs").replace("\\", "/")
+                    if rel not in generated_files:
+                        generated_files.append(rel)
 
+    generated_files = sorted(generated_files)
     manifest = {
         "updated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "synoptic_reference_utc": ref_dt.strftime("%Y-%m-%d %H:%M UTC"),
+        "ensemble_24hr_step_offsets_hours": ENSEMBLE_STEP_OFFSETS_HOURS,
         "maps": generated_files,
     }
     os.makedirs("docs", exist_ok=True)
