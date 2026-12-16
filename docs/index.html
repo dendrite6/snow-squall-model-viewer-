@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Snow Squall Model Viewer</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #0f172a; color: #e2e8f0; }
+    header { padding: 1rem 1.5rem; background: #1e293b; border-bottom: 1px solid #334155; }
+    h1 { margin: 0 0 0.25rem; font-size: 1.35rem; }
+    .meta { font-size: 0.85rem; color: #94a3b8; }
+    .controls { display: flex; flex-wrap: wrap; gap: 0.75rem; padding: 1rem 1.5rem; background: #162032; }
+    select { padding: 0.45rem 0.7rem; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; }
+    .viewer { padding: 1.5rem; display: flex; flex-direction: column; align-items: center; }
+    img { max-width: 100%; height: auto; border-radius: 8px; border: 1px solid #334155; background: #ffffff; }
+    .path { margin-top: 0.5rem; font-size: 0.8rem; color: #94a3b8; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Snow Squall Model Viewer</h1>
+    <div class="meta" id="meta">Loading manifest...</div>
+  </header>
+  <div class="controls">
+    <select id="categoryFilter" aria-label="Model or Ensemble">
+      <option value="all">All Models &amp; REFS Ensemble</option>
+      <option value="rrfs/">RRFS (Synoptic)</option>
+      <option value="hrrr/">HRRR (Synoptic)</option>
+      <option value="gfs/">GFS (Synoptic)</option>
+      <option value="refs_ensemble/">REFS Ensemble (24-hr)</option>
+    </select>
+    <select id="mapSelect" aria-label="Select Map"></select>
+  </div>
+  <main class="viewer">
+    <img id="mapImg" alt="Snow Squall Map" />
+    <div class="path" id="mapPath"></div>
+  </main>
+  <script>
+    let allMaps = [];
+    async function init() {
+      const res = await fetch("manifest.json?_=" + Date.now());
+      const data = await res.json();
+      allMaps = data.maps || [];
+      document.getElementById("meta").textContent =
+        `Reference Synoptic Run: ${data.synoptic_reference_utc} | Last Updated: ${data.updated_utc}`;
+      renderOptions();
+    }
+    function renderOptions() {
+      const filter = document.getElementById("categoryFilter").value;
+      const select = document.getElementById("mapSelect");
+      const filtered = filter === "all" ? allMaps : allMaps.filter(p => p.includes(filter));
+      select.innerHTML = "";
+      for (const p of filtered) {
+        const opt = document.createElement("option");
+        opt.value = p;
+        opt.textContent = p;
+        select.appendChild(opt);
+      }
+      updateImage();
+    }
+    function updateImage() {
+      const p = document.getElementById("mapSelect").value;
+      const img = document.getElementById("mapImg");
+      const pathEl = document.getElementById("mapPath");
+      if (p) {
+        img.src = p;
+        pathEl.textContent = p;
+      } else {
+        img.removeAttribute("src");
+        pathEl.textContent = "No maps found for this filter.";
+      }
+    }
+    document.getElementById("categoryFilter").addEventListener("change", renderOptions);
+    document.getElementById("mapSelect").addEventListener("change", updateImage);
+    init();
+  </script>
+</body>
+</html>
