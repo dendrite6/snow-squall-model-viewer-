@@ -3,7 +3,7 @@ name: Snow Squall Model Viewer Pipeline
 on:
   schedule:
     # Runs 45 minutes after each synoptic cycle (00Z, 06Z, 12Z, 18Z)
-    - cron: '45 0,6,12,18 * * *'
+    - cron: '00 4,10,16,22 * * *'
   workflow_dispatch:
     inputs:
       init_time:
