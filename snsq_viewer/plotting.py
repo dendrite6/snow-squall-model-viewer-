@@ -162,7 +162,6 @@ def generate_deterministic_plots(run_data: dict, out_root: str = "docs/maps"):
     model_dir = os.path.join(out_root, model_key, init_dt.strftime("%Y%m%d_%HZ"))
     sorted_fxx = sorted(steps.keys())
 
-    # 1. 1-hr forecast hour maps
     for fxx in sorted_fxx:
         d = steps[fxx]
         vtime = init_dt + timedelta(hours=fxx)
@@ -176,7 +175,6 @@ def generate_deterministic_plots(run_data: dict, out_root: str = "docs/maps"):
             out_path=os.path.join(model_dir, "1hr", f"snsq_{model_key}_{init_dt:%Y%m%d%H}_f{fxx:03d}.png"),
         )
 
-    # 2. Multi-hour composites: 1-hr, 3-hr, 6-hr, 24-hr
     for win_name, win_hours in COMPOSITE_WINDOWS.items():
         if win_name == "1hr":
             continue
@@ -204,7 +202,6 @@ def generate_deterministic_plots(run_data: dict, out_root: str = "docs/maps"):
                 out_path=os.path.join(win_dir, f"comp_{win_name}_f{start_fxx:03d}_f{end_fxx:03d}.png"),
             )
 
-    # 3. Full runtime maximum composite
     all_snsq = np.stack([steps[k]["snsq"] for k in sorted_fxx], axis=0)
     all_mask = np.logical_and.reduce([steps[k]["rh_0_2km"] < 60.0 for k in sorted_fxx])
     full_max = np.ma.masked_where(all_mask, np.nanmax(all_snsq, axis=0))
@@ -223,9 +220,12 @@ def generate_deterministic_plots(run_data: dict, out_root: str = "docs/maps"):
 
 
 def generate_refs_ensemble_plots(ens_data: dict, out_root: str = "docs/maps"):
-    """Plot REFS (M01-M05 + RRFS + HRRR + lagged runs) 24-hr mean, max, min, and exceedance probabilities."""
+    """Plot a single 24-hr ensemble window (mean, max, min, and exceedance probabilities)."""
     lats = ens_data["lats"]
     lons = ens_data["lons"]
+    init_dt: datetime = ens_data.get("init_dt", ens_data["valid_start"])
+    start_hr = int(ens_data.get("start_offset_hr", 0))
+    end_hr = int(ens_data.get("end_offset_hr", start_hr + 24))
     v_start: datetime = ens_data["valid_start"]
     v_end: datetime = ens_data["valid_end"]
     n_mem = int(ens_data.get("n_members", 0))
@@ -234,19 +234,23 @@ def generate_refs_ensemble_plots(ens_data: dict, out_root: str = "docs/maps"):
     if n_mem <= 2:
         print(f"Warning: REFS ensemble plot count is low (N={n_mem}); members present: {member_labels}")
 
-    ens_dir = os.path.join(out_root, "refs_ensemble", v_start.strftime("%Y%m%d_%HZ"))
+    step_tag = f"f{start_hr:03d}_f{end_hr:03d}"
+    ens_dir = os.path.join(out_root, "refs_ensemble", init_dt.strftime("%Y%m%d_%HZ"), step_tag)
     os.makedirs(ens_dir, exist_ok=True)
-    member_note = f" [{', '.join(member_labels)}]" if member_labels else ""
-    window_str = f"24-hr Window: {v_start:%Y-%m-%d %H}Z to {v_end:%Y-%m-%d %H}Z (N={n_mem} members{member_note})"
+
+    window_str = (
+        f"Init {init_dt:%Y-%m-%d %H}Z | +{start_hr:02d}h to +{end_hr:02d}h "
+        f"({v_start:%m/%d %H}Z–{v_end:%m/%d %H}Z) | N={n_mem} members"
+    )
 
     plot_snsq_grid(
         lons,
         lats,
         ens_data["ens_mean"],
         ens_data.get("mslp"),
-        title="REFS Ensemble (M01-M05 + RRFS + HRRR + Lagged) 24-hr Mean SNSQ",
+        title=f"REFS Ensemble 24-hr Mean SNSQ (+{start_hr:02d}h to +{end_hr:02d}h)",
         subtitle=window_str,
-        out_path=os.path.join(ens_dir, "refs_24hr_mean.png"),
+        out_path=os.path.join(ens_dir, f"refs_24hr_mean_{step_tag}.png"),
     )
 
     plot_snsq_grid(
@@ -254,9 +258,9 @@ def generate_refs_ensemble_plots(ens_data: dict, out_root: str = "docs/maps"):
         lats,
         ens_data["ens_max"],
         ens_data.get("mslp"),
-        title="REFS Ensemble (M01-M05 + RRFS + HRRR + Lagged) 24-hr Max SNSQ",
+        title=f"REFS Ensemble 24-hr Max SNSQ (+{start_hr:02d}h to +{end_hr:02d}h)",
         subtitle=window_str,
-        out_path=os.path.join(ens_dir, "refs_24hr_max.png"),
+        out_path=os.path.join(ens_dir, f"refs_24hr_max_{step_tag}.png"),
     )
 
     if "ens_min" in ens_data and ens_data["ens_min"] is not None:
@@ -265,9 +269,9 @@ def generate_refs_ensemble_plots(ens_data: dict, out_root: str = "docs/maps"):
             lats,
             ens_data["ens_min"],
             ens_data.get("mslp"),
-            title="REFS Ensemble (M01-M05 + RRFS + HRRR + Lagged) 24-hr Min SNSQ",
+            title=f"REFS Ensemble 24-hr Min SNSQ (+{start_hr:02d}h to +{end_hr:02d}h)",
             subtitle=window_str,
-            out_path=os.path.join(ens_dir, "refs_24hr_min.png"),
+            out_path=os.path.join(ens_dir, f"refs_24hr_min_{step_tag}.png"),
         )
 
     for thresh in PROB_THRESHOLDS:
@@ -297,12 +301,12 @@ def generate_refs_ensemble_plots(ens_data: dict, out_root: str = "docs/maps"):
         cbar.set_label(f"Probability of 24-hr SNSQ > {thresh:.1f}", fontsize=9.5, weight="bold")
         cbar.ax.tick_params(labelsize=8)
         ax.set_title(
-            f"REFS Ensemble 24-hr Probability SNSQ > {thresh:.1f}\n{window_str}",
+            f"REFS Ensemble 24-hr Probability SNSQ > {thresh:.1f} (+{start_hr:02d}h to +{end_hr:02d}h)\n{window_str}",
             fontsize=11.5,
             fontweight="bold",
             pad=10,
         )
         plt.tight_layout()
         tag = f"{thresh:.1f}".replace(".", "p")
-        plt.savefig(os.path.join(ens_dir, f"refs_24hr_prob_gt_{tag}.png"), bbox_inches="tight")
+        plt.savefig(os.path.join(ens_dir, f"refs_24hr_prob_gt_{tag}_{step_tag}.png"), bbox_inches="tight")
         plt.close(fig)
