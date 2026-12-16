@@ -6,40 +6,41 @@
   <title>Snow Squall Model Viewer</title>
   <style>
     :root {
-      --bg: #0b1120;
-      --panel: #111827;
-      --panel-2: #1e293b;
-      --border: #334155;
-      --text: #e2e8f0;
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #0b1220;
+      --text: #f8fafc;
       --muted: #94a3b8;
       --accent: #38bdf8;
+      --border: #334155;
     }
 
-    * { box-sizing: border-box; }
+    * {
+      box-sizing: border-box;
+    }
 
     body {
       margin: 0;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.5;
+      line-height: 1.45;
     }
 
     header {
-      padding: 1rem 1.5rem;
-      background: var(--panel);
+      padding: 14px 20px;
+      background: var(--panel-2);
       border-bottom: 1px solid var(--border);
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
-      gap: 0.75rem;
+      gap: 10px;
     }
 
-    h1 {
+    header h1 {
       margin: 0;
-      font-size: 1.35rem;
-      letter-spacing: -0.01em;
+      font-size: 1.2rem;
     }
 
     .meta {
@@ -47,75 +48,147 @@
       color: var(--muted);
     }
 
-    .toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.65rem;
-      align-items: center;
-      padding: 0.85rem 1.5rem;
-      background: var(--panel-2);
-      border-bottom: 1px solid var(--border);
+    .container {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 16px 20px 32px;
     }
 
-    label.sr-only {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip: rect(0, 0, 0, 0);
+    .controls {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    label {
+      font-size: 0.78rem;
+      color: var(--muted);
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
     }
 
     select, button {
-      padding: 0.45rem 0.75rem;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-      background: var(--panel);
+      background: var(--panel-2);
       color: var(--text);
-      font-size: 0.88rem;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 8px 10px;
+      font-size: 0.92rem;
+    }
+
+    button {
+      cursor: pointer;
+      font-weight: 600;
+    }
+
+    button:hover:not(:disabled) {
+      border-color: var(--accent);
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .time-scrubber {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .scrubber-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .scrubber-title {
+      font-weight: 700;
+      font-size: 0.98rem;
+    }
+
+    .scrubber-readout {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.9rem;
+      color: var(--accent);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 6px;
+    }
+
+    .scrubber-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+      height: 8px;
       cursor: pointer;
     }
 
-    button:hover, select:hover {
-      border-color: var(--accent);
-    }
-
-    button.active {
-      background: #0369a1;
-      border-color: var(--accent);
-      color: #ffffff;
-    }
-
-    .zoom-group {
-      display: inline-flex;
+    .presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
       align-items: center;
-      gap: 0.35rem;
-      margin-left: auto;
     }
 
-    .zoom-readout {
-      min-width: 3.5rem;
-      text-align: center;
-      font-variant-numeric: tabular-nums;
-      font-size: 0.85rem;
-      color: var(--accent);
+    .presets span {
+      font-size: 0.8rem;
+      color: var(--muted);
+      font-weight: 600;
+      margin-right: 4px;
     }
 
-    .viewer-section {
-      padding: 1.25rem 1.5rem;
+    .preset-btn.active {
+      background: var(--accent);
+      color: #082f49;
+      border-color: var(--accent);
+    }
+
+    .viewport-wrap {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      position: relative;
+      height: 74vh;
+      min-height: 460px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
 
     .viewport {
-      position: relative;
       width: 100%;
-      height: 70vh;
-      min-height: 420px;
-      max-height: 820px;
+      height: 100%;
       overflow: hidden;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: #ffffff;
+      position: relative;
       cursor: grab;
-      user-select: none;
       touch-action: none;
     }
 
@@ -123,83 +196,50 @@
       cursor: grabbing;
     }
 
-    .canvas-stage {
-      width: 100%;
-      height: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+    .viewport img {
       transform-origin: center center;
-      transition: transform 0.05s ease-out;
-    }
-
-    .canvas-stage img {
       max-width: 100%;
       max-height: 100%;
-      object-fit: contain;
-      pointer-events: none;
+      user-select: none;
+      -webkit-user-drag: none;
       display: block;
+      margin: auto;
     }
 
-    .hud {
-      position: absolute;
-      bottom: 0.75rem;
-      left: 0.75rem;
-      background: rgba(15, 23, 42, 0.88);
-      color: #f8fafc;
-      padding: 0.4rem 0.7rem;
-      border-radius: 6px;
-      font-size: 0.78rem;
-      pointer-events: none;
+    .empty-msg {
+      padding: 24px;
+      text-align: center;
+      color: var(--muted);
+      max-width: 540px;
     }
 
     .info-grid {
+      margin-top: 16px;
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-      gap: 1.25rem;
-      padding: 0 1.5rem 2rem;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 14px;
     }
 
     .card {
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 1.25rem;
+      padding: 14px;
     }
 
     .card h2 {
-      margin: 0 0 0.6rem;
-      font-size: 1.08rem;
-      color: #f8fafc;
+      margin: 0 0 8px;
+      font-size: 1rem;
     }
 
-    .card p {
-      margin: 0 0 0.75rem;
-      font-size: 0.92rem;
-      color: #cbd5e1;
-    }
-
-    .formula-box {
-      background: #020617;
-      border: 1px solid #1e293b;
-      border-radius: 8px;
-      padding: 0.75rem 0.9rem;
-      margin: 0.65rem 0 0.85rem;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 0.84rem;
-      color: #7dd3fc;
-      overflow-x: auto;
-    }
-
-    ul {
-      margin: 0.25rem 0 0;
-      padding-left: 1.2rem;
+    .card p, .card li {
       font-size: 0.9rem;
       color: #cbd5e1;
     }
 
-    li {
-      margin-bottom: 0.35rem;
+    .card ul {
+      margin: 6px 0 0;
+      padding-left: 18px;
     }
   </style>
 </head>
@@ -207,241 +247,322 @@
   <header>
     <div>
       <h1>Snow Squall Model Viewer</h1>
-      <div class="meta" id="meta">Loading manifest...</div>
+      <div class="meta" id="manifestMeta">Loading manifest...</div>
     </div>
-    <div class="meta">Scroll to zoom · Drag to pan · Double-click or press R to reset</div>
+    <div class="meta">Tip: Drag to pan, scroll wheel or buttons to zoom, Left/Right arrows or scrollbar to step time</div>
   </header>
 
-  <div class="toolbar">
-    <label class="sr-only" for="categoryFilter">Model or Ensemble</label>
-    <select id="categoryFilter">
-      <option value="all">All Models &amp; REFS Ensemble</option>
-      <option value="rrfs/">RRFS (Synoptic)</option>
-      <option value="hrrr/">HRRR (Synoptic)</option>
-      <option value="gfs/">GFS (Synoptic)</option>
-      <option value="refs_ensemble/">REFS Ensemble (24-hr)</option>
-    </select>
-
-    <label class="sr-only" for="mapSelect">Select Map</label>
-    <select id="mapSelect" style="min-width: 240px;"></select>
-
-    <button type="button" data-preset="conus" class="active">Full Domain</button>
-    <button type="button" data-preset="great_lakes">Great Lakes</button>
-    <button type="button" data-preset="northeast">Northeast / I-95</button>
-    <button type="button" data-preset="rockies">Rockies / High Plains</button>
-
-    <div class="zoom-group">
-      <button type="button" id="zoomOut" title="Zoom Out (-)">−</button>
-      <span class="zoom-readout" id="zoomReadout">100%</span>
-      <button type="button" id="zoomIn" title="Zoom In (+)">+</button>
-      <button type="button" id="zoomReset" title="Reset View (R)">Reset</button>
-    </div>
-  </div>
-
-  <section class="viewer-section">
-    <div class="viewport" id="viewport">
-      <div class="canvas-stage" id="canvasStage">
-        <img id="mapImg" alt="Selected Snow Squall Map" />
+  <main class="container">
+    <section class="controls">
+      <div class="control-group">
+        <label for="modelSelect">Model / Ensemble</label>
+        <select id="modelSelect"></select>
       </div>
-      <div class="hud" id="hud">Selected: None</div>
-    </div>
-  </section>
-
-  <section class="info-grid">
-    <article class="card">
-      <h2>What Is the Snow Squall Parameter (SNSQ)?</h2>
-      <p>
-        The <strong>Snow Squall Parameter</strong> is a non-dimensional composite index designed to highlight
-        environments favorable for intense snow squalls by combining low-level moisture, 0–2 km AGL potential
-        instability (&theta;<sub>e</sub> decreasing with height), and 0–2 km AGL mean wind speed.
-      </p>
-      <div class="formula-box">
-        SNSQ = ((RH<sub>0–2km</sub> − 60%) / 15%) &times; ((4 − &Delta;&theta;<sub>e, 0–2km</sub>) / 4) &times; (U<sub>0–2km</sub> / 9 m/s)
+      <div class="control-group">
+        <label for="runSelect">Initialization Run</label>
+        <select id="runSelect"></select>
       </div>
-      <ul>
-        <li><strong>&Delta;&theta;<sub>e, 0–2km</sub>:</strong> Change in equivalent potential temperature (K) from the surface to ~2 km AGL; negative values indicate potential instability.</li>
-        <li><strong>Moisture Filter:</strong> Regions with 0–2 km mean RH &lt; 60% are filtered out (masked) in the color fill plots.</li>
-        <li><strong>Baroclinic Contours:</strong> Surface potential temperature (&theta;, K) and mean sea-level pressure (MSLP, hPa) are overlaid to help identify frontal/baroclinic zones that can focus low-level ascent into narrow snow bands.</li>
-      </ul>
-    </article>
+      <div class="control-group">
+        <label for="categorySelect">Product / Window</label>
+        <select id="categorySelect"></select>
+      </div>
+      <div class="control-group">
+        <label>Zoom &amp; View</label>
+        <div style="display:flex; gap:6px;">
+          <button type="button" id="zoomInBtn">+</button>
+          <button type="button" id="zoomOutBtn">−</button>
+          <button type="button" id="resetViewBtn">Reset</button>
+        </div>
+      </div>
+    </section>
 
-    <article class="card">
-      <h2>What Members Are in the REFS Ensemble?</h2>
-      <p>
-        The 24-hour ensemble viewer combines perturbed ensemble members with deterministic high-resolution
-        synoptic runs across current and time-lagged synoptic cycles (<strong>00Z, 06Z, 12Z, 18Z</strong>) to
-        compute 24-hour ensemble mean, maximum, and exceedance probabilities (&gt;0.1, &gt;0.5, &gt;1.0, &gt;2.0, &gt;3.0, &gt;4.0, &gt;5.0).
-      </p>
-      <ul>
-        <li><strong>REFS Perturbed Members (M01–M05):</strong> Five ensemble members from the Rapid Ensemble Forecast System (REFS).</li>
-        <li><strong>Deterministic High-Res Models:</strong> <strong>RRFS</strong> and <strong>HRRR</strong> runs initialized on synoptic cycles.</li>
-        <li><strong>Time-Lagged Synoptic Runs:</strong> Prior 6-hourly and 12-hourly synoptic cycles (e.g., 0h, −6h, −12h lags) included to capture run-to-run consistency and timing spread.</li>
-      </ul>
-    </article>
-  </section>
+    <section class="time-scrubber">
+      <div class="scrubber-top">
+        <div class="scrubber-title">Time Scrollbar (Step Forward / Backward)</div>
+        <div class="scrubber-readout" id="timeReadout">Step 0 / 0</div>
+      </div>
+      <div class="scrubber-row">
+        <button type="button" id="prevStepBtn" title="Previous time step (Left Arrow)">◀ Prev</button>
+        <input type="range" id="timeSlider" min="0" max="0" step="1" value="0" aria-label="Forecast time scrubber" />
+        <button type="button" id="nextStepBtn" title="Next time step (Right Arrow)">Next ▶</button>
+      </div>
+    </section>
+
+    <div class="presets">
+      <span>Regional Preset:</span>
+      <button type="button" class="preset-btn active" data-scale="1" data-x="0" data-y="0">Full Domain</button>
+      <button type="button" class="preset-btn" data-scale="2.1" data-x="-140" data-y="-35">Great Lakes &amp; Midwest</button>
+      <button type="button" class="preset-btn" data-scale="2.4" data-x="-240" data-y="-40">Northeast &amp; Appalachians</button>
+      <button type="button" class="preset-btn" data-scale="2.0" data-x="150" data-y="-25">Rockies &amp; Northern Plains</button>
+    </div>
+
+    <section class="viewport-wrap">
+      <div class="viewport" id="viewport">
+        <img id="mapImage" alt="Snow Squall Model Map" style="display:none;" />
+        <div class="empty-msg" id="emptyMsg">No map available for the current selection.</div>
+      </div>
+    </section>
+
+    <section class="info-grid">
+      <div class="card">
+        <h2>Snow Squall Parameter (SNSQ)</h2>
+        <p>
+          Combines 0–2 km mean relative humidity (RH &gt; 60% threshold), 0–2 km potential instability
+          (&Delta;&theta;<sub>e</sub> = &theta;<sub>e,800</sub> &minus; &theta;<sub>e,sfc</sub>), and 0–2 km mean wind speed,
+          filtered for surface temperature &le; 1.5&deg;C (masked above 1.5&deg;C). MSLP (hPa) contours are overlaid.
+        </p>
+      </div>
+      <div class="card">
+        <h2>Ensemble &amp; Time Controls</h2>
+        <ul>
+          <li><strong>Stepped 24-hr Ensemble:</strong> 24-hour mean, max, min, and exceedance probabilities (>0.1 to >5.0, including 0.9 bin) stepped every 6 hours up to +60 hours from initialization.</li>
+          <li><strong>Time Scrollbar:</strong> Drag the slider, click <em>◀ Prev</em> / <em>Next ▶</em>, or press Left/Right arrow keys to step through available forecast hours or 24-hour windows.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
 
   <script>
-    let allMaps = [];
-    let scale = 1;
-    let panX = 0;
-    let panY = 0;
-    let isDragging = false;
-    let startX = 0;
-    let startY = 0;
-
-    const MIN_SCALE = 1;
-    const MAX_SCALE = 6;
-
-    // Approximate visual pan/zoom presets for the Lambert Conformal map canvas
-    const PRESETS = {
-      conus:       { scale: 1.0, panX: 0,    panY: 0 },
-      great_lakes: { scale: 2.2, panX: -140, panY: 40 },
-      northeast:   { scale: 2.6, panX: -280, panY: 20 },
-      rockies:     { scale: 2.1, panX: 160,  panY: 30 }
+    const state = {
+      maps: [],
+      scale: 1,
+      panX: 0,
+      panY: 0,
+      isDragging: false,
+      startX: 0,
+      startY: 0
     };
 
-    const viewport = document.getElementById("viewport");
-    const stage = document.getElementById("canvasStage");
-    const imgEl = document.getElementById("mapImg");
-    const hudEl = document.getElementById("hud");
-    const zoomReadout = document.getElementById("zoomReadout");
+    const el = {
+      manifestMeta: document.getElementById("manifestMeta"),
+      modelSelect: document.getElementById("modelSelect"),
+      runSelect: document.getElementById("runSelect"),
+      categorySelect: document.getElementById("categorySelect"),
+      timeSlider: document.getElementById("timeSlider"),
+      prevStepBtn: document.getElementById("prevStepBtn"),
+      nextStepBtn: document.getElementById("nextStepBtn"),
+      timeReadout: document.getElementById("timeReadout"),
+      mapImage: document.getElementById("mapImage"),
+      emptyMsg: document.getElementById("emptyMsg"),
+      viewport: document.getElementById("viewport"),
+      zoomInBtn: document.getElementById("zoomInBtn"),
+      zoomOutBtn: document.getElementById("zoomOutBtn"),
+      resetViewBtn: document.getElementById("resetViewBtn")
+    };
+
+    function parseMapPath(relPath) {
+      // Expected layout under docs/: maps/<model>/<run_dir>/<sub_or_step>/<filename>.png
+      const clean = relPath.replace(/^\/+/, "");
+      const parts = clean.split("/");
+      const filename = parts[parts.length - 1] || clean;
+      const model = parts[1] || "other";
+      const runDir = parts[2] || "default";
+      const subDir = parts.length >= 5 ? parts[3] : "composite";
+
+      let category = subDir;
+      if (model === "refs_ensemble") {
+        if (filename.includes("_mean_")) category = "24hr_mean";
+        else if (filename.includes("_max_")) category = "24hr_max";
+        else if (filename.includes("_min_")) category = "24hr_min";
+        else if (filename.includes("_prob_gt_")) {
+          const m = filename.match(/prob_gt_([0-9p]+)/);
+          category = m ? `prob_gt_${m[1].replace("p", ".")}` : "probability";
+        }
+      }
+
+      // Extract sort key (forecast hour or window start hour)
+      let sortHour = 9999;
+      const winMatch = filename.match(/f(\d{3})_f(\d{3})/i) || subDir.match(/f(\d{3})_f(\d{3})/i);
+      const stepMatch = filename.match(/_f(\d{3})\.png$/i);
+      if (winMatch) {
+        sortHour = parseInt(winMatch[1], 10);
+      } else if (stepMatch) {
+        sortHour = parseInt(stepMatch[1], 10);
+      } else if (filename.includes("full")) {
+        sortHour = 9990;
+      }
+
+      let label = filename.replace(/\.png$/i, "");
+      if (winMatch) {
+        label = `+${parseInt(winMatch[1], 10)}h to +${parseInt(winMatch[2], 10)}h (${filename})`;
+      } else if (stepMatch) {
+        label = `F${parseInt(stepMatch[1], 10)} (${filename})`;
+      }
+
+      return { relPath: clean, model, runDir, category, sortHour, label };
+    }
 
     function applyTransform() {
-      scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
-      if (scale === 1) {
-        panX = 0;
-        panY = 0;
+      el.mapImage.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.scale})`;
+    }
+
+    function setZoom(newScale, resetPan = false) {
+      state.scale = Math.max(1, Math.min(6, Number(newScale.toFixed(2))));
+      if (resetPan || state.scale === 1) {
+        state.panX = 0;
+        state.panY = 0;
       }
-      stage.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
-      zoomReadout.textContent = `${Math.round(scale * 100)}%`;
-    }
-
-    function setPresetActive(name) {
-      document.querySelectorAll("button[data-preset]").forEach(btn => {
-        btn.classList.toggle("active", btn.dataset.preset === name);
-      });
-    }
-
-    function resetView() {
-      scale = 1;
-      panX = 0;
-      panY = 0;
-      setPresetActive("conus");
       applyTransform();
     }
 
-    document.getElementById("zoomIn").addEventListener("click", () => {
-      scale = +(scale + 0.35).toFixed(2);
-      setPresetActive(null);
-      applyTransform();
+    function getFilteredMaps() {
+      const m = el.modelSelect.value;
+      const r = el.runSelect.value;
+      const c = el.categorySelect.value;
+      return state.maps
+        .filter((item) => (!m || item.model === m) && (!r || item.runDir === r) && (!c || item.category === c))
+        .sort((a, b) => a.sortHour - b.sortHour || a.relPath.localeCompare(b.relPath));
+    }
+
+    function populateRuns() {
+      const m = el.modelSelect.value;
+      const runs = [...new Set(state.maps.filter((x) => !m || x.model === m).map((x) => x.runDir))].sort().reverse();
+      const prev = el.runSelect.value;
+      el.runSelect.innerHTML = runs.map((r) => `<option value="${r}">${r}</option>`).join("");
+      if (runs.includes(prev)) el.runSelect.value = prev;
+      populateCategories();
+    }
+
+    function populateCategories() {
+      const m = el.modelSelect.value;
+      const r = el.runSelect.value;
+      const cats = [
+        ...new Set(
+          state.maps
+            .filter((x) => (!m || x.model === m) && (!r || x.runDir === r))
+            .map((x) => x.category)
+        )
+      ];
+      const prev = el.categorySelect.value;
+      el.categorySelect.innerHTML = cats.map((c) => `<option value="${c}">${c}</option>`).join("");
+      if (cats.includes(prev)) el.categorySelect.value = prev;
+      syncSliderToFiltered();
+    }
+
+    function syncSliderToFiltered() {
+      const list = getFilteredMaps();
+      if (!list.length) {
+        el.timeSlider.min = 0;
+        el.timeSlider.max = 0;
+        el.timeSlider.value = 0;
+        el.prevStepBtn.disabled = true;
+        el.nextStepBtn.disabled = true;
+        el.timeReadout.textContent = "Step 0 / 0";
+        el.mapImage.style.display = "none";
+        el.emptyMsg.style.display = "block";
+        return;
+      }
+
+      el.timeSlider.min = 0;
+      el.timeSlider.max = list.length - 1;
+      const idx = Math.min(parseInt(el.timeSlider.value || "0", 10), list.length - 1);
+      el.timeSlider.value = idx;
+      renderStep(idx);
+    }
+
+    function renderStep(idx) {
+      const list = getFilteredMaps();
+      if (!list.length) return;
+      const clamped = Math.max(0, Math.min(list.length - 1, idx));
+      el.timeSlider.value = clamped;
+      el.prevStepBtn.disabled = clamped <= 0;
+      el.nextStepBtn.disabled = clamped >= list.length - 1;
+
+      const item = list[clamped];
+      el.timeReadout.textContent = `Step ${clamped + 1} / ${list.length} — ${item.label}`;
+      el.emptyMsg.style.display = "none";
+      el.mapImage.style.display = "block";
+      el.mapImage.src = item.relPath;
+    }
+
+    function stepBy(delta) {
+      const current = parseInt(el.timeSlider.value || "0", 10);
+      renderStep(current + delta);
+    }
+
+    el.modelSelect.addEventListener("change", populateRuns);
+    el.runSelect.addEventListener("change", populateCategories);
+    el.categorySelect.addEventListener("change", syncSliderToFiltered);
+    el.timeSlider.addEventListener("input", () => renderStep(parseInt(el.timeSlider.value, 10)));
+    el.prevStepBtn.addEventListener("click", () => stepBy(-1));
+    el.nextStepBtn.addEventListener("click", () => stepBy(1));
+
+    document.addEventListener("keydown", (e) => {
+      if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
+      if (e.key === "ArrowLeft") stepBy(-1);
+      if (e.key === "ArrowRight") stepBy(1);
     });
 
-    document.getElementById("zoomOut").addEventListener("click", () => {
-      scale = +(scale - 0.35).toFixed(2);
-      setPresetActive(scale <= 1 ? "conus" : null);
-      applyTransform();
+    el.zoomInBtn.addEventListener("click", () => setZoom(state.scale + 0.35));
+    el.zoomOutBtn.addEventListener("click", () => setZoom(state.scale - 0.35));
+    el.resetViewBtn.addEventListener("click", () => {
+      document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("active"));
+      document.querySelector('.preset-btn[data-scale="1"]')?.classList.add("active");
+      setZoom(1, true);
     });
 
-    document.getElementById("zoomReset").addEventListener("click", resetView);
-
-    document.querySelectorAll("button[data-preset]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const p = PRESETS[btn.dataset.preset];
-        if (!p) return;
-        scale = p.scale;
-        panX = p.panX;
-        panY = p.panY;
-        setPresetActive(btn.dataset.preset);
-        applyTransform();
-      });
-    });
-
-    viewport.addEventListener("wheel", (e) => {
+    el.viewport.addEventListener("wheel", (e) => {
       e.preventDefault();
-      const delta = e.deltaY < 0 ? 0.25 : -0.25;
-      scale = +(scale + delta).toFixed(2);
-      setPresetActive(scale <= 1 ? "conus" : null);
-      applyTransform();
+      setZoom(state.scale + (e.deltaY < 0 ? 0.25 : -0.25));
     }, { passive: false });
 
-    viewport.addEventListener("pointerdown", (e) => {
-      if (scale <= 1) return;
-      isDragging = true;
-      startX = e.clientX - panX;
-      startY = e.clientY - panY;
-      viewport.classList.add("dragging");
-      viewport.setPointerCapture(e.pointerId);
+    el.viewport.addEventListener("mousedown", (e) => {
+      if (state.scale <= 1) return;
+      state.isDragging = true;
+      state.startX = e.clientX - state.panX;
+      state.startY = e.clientY - state.panY;
+      el.viewport.classList.add("dragging");
     });
 
-    viewport.addEventListener("pointermove", (e) => {
-      if (!isDragging) return;
-      panX = e.clientX - startX;
-      panY = e.clientY - startY;
+    window.addEventListener("mousemove", (e) => {
+      if (!state.isDragging) return;
+      state.panX = e.clientX - state.startX;
+      state.panY = e.clientY - state.startY;
       applyTransform();
     });
 
-    viewport.addEventListener("pointerup", () => {
-      isDragging = false;
-      viewport.classList.remove("dragging");
+    window.addEventListener("mouseup", () => {
+      state.isDragging = false;
+      el.viewport.classList.remove("dragging");
     });
 
-    viewport.addEventListener("dblclick", resetView);
-
-    window.addEventListener("keydown", (e) => {
-      if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
-      if (e.key === "+" || e.key === "=") {
-        scale = +(scale + 0.25).toFixed(2);
-        setPresetActive(null);
+    document.querySelectorAll(".preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.scale = parseFloat(btn.dataset.scale || "1");
+        state.panX = parseFloat(btn.dataset.x || "0");
+        state.panY = parseFloat(btn.dataset.y || "0");
         applyTransform();
-      } else if (e.key === "-") {
-        scale = +(scale - 0.25).toFixed(2);
-        setPresetActive(scale <= 1 ? "conus" : null);
-        applyTransform();
-      } else if (e.key.toLowerCase() === "r") {
-        resetView();
-      }
+      });
     });
 
     async function init() {
       try {
-        const res = await fetch("manifest.json?_=" + Date.now());
+        const res = await fetch("manifest.json", { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        allMaps = data.maps || [];
-        document.getElementById("meta").textContent =
-          `Reference Synoptic Run: ${data.synoptic_reference_utc || "N/A"} | Last Updated: ${data.updated_utc || "N/A"}`;
+        const rawMaps = Array.isArray(data.maps) ? data.maps : [];
+        state.maps = rawMaps.map(parseMapPath);
+
+        el.manifestMeta.textContent =
+          `Updated: ${data.updated_utc || "N/A"} | Synoptic Ref: ${data.synoptic_reference_utc || "N/A"} | Maps: ${state.maps.length}`;
+
+        const preferredOrder = ["refs_ensemble", "rrfs", "hrrr", "gfs"];
+        const models = [...new Set(state.maps.map((x) => x.model))].sort((a, b) => {
+          const ia = preferredOrder.indexOf(a);
+          const ib = preferredOrder.indexOf(b);
+          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a.localeCompare(b);
+        });
+
+        el.modelSelect.innerHTML = models.map((m) => `<option value="${m}">${m.toUpperCase()}</option>`).join("");
+        populateRuns();
       } catch (err) {
-        document.getElementById("meta").textContent = "Unable to load manifest.json";
-      }
-      renderOptions();
-    }
-
-    function renderOptions() {
-      const filter = document.getElementById("categoryFilter").value;
-      const select = document.getElementById("mapSelect");
-      const filtered = filter === "all" ? allMaps : allMaps.filter(p => p.includes(filter));
-      select.innerHTML = "";
-      for (const p of filtered) {
-        const opt = document.createElement("option");
-        opt.value = p;
-        opt.textContent = p;
-        select.appendChild(opt);
-      }
-      updateImage();
-    }
-
-    function updateImage() {
-      const p = document.getElementById("mapSelect").value;
-      if (p) {
-        imgEl.src = p;
-        hudEl.textContent = `Map: ${p}`;
-      } else {
-        imgEl.removeAttribute("src");
-        hudEl.textContent = "No maps available for this filter.";
+        el.manifestMeta.textContent = `Could not load manifest.json (${err.message})`;
+        el.emptyMsg.textContent = "manifest.json was not found or could not be loaded. Run the pipeline workflow to generate docs/manifest.json.";
       }
     }
 
-    document.getElementById("categoryFilter").addEventListener("change", renderOptions);
-    document.getElementById("mapSelect").addEventListener("change", updateImage);
     init();
   </script>
 </body>
