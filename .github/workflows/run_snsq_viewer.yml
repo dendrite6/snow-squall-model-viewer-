@@ -42,6 +42,7 @@ jobs:
           pip install -r requirements.txt
 
       - name: Run Snow Squall Model Viewer Pipeline
+        timeout-minutes: 22
         env:
           SNSQ_INIT_TIME: ${{ github.event.inputs.init_time }}
           PYTHONWARNINGS: ignore::FutureWarning,ignore::UserWarning
