@@ -190,7 +190,7 @@ def build_refs_24hr_ensemble_windows(
     window_hours: int = ENSEMBLE_WINDOW_HOURS,
 ) -> list[dict]:
     """
-    Build 24-hr ensemble windows (mean, max, exceedance probabilities) stepped every 6 hours
+    Build 24-hr ensemble windows (mean, max, exceedance probabilities) stepped every 12 hours
     up to +60h from reference_dt using current & lagged HRRR/RRFS plus REFS M01-M05.
     """
     syn_runs = synoptic_candidates(reference_dt, max_lookback_runs=max(LAG_OFFSETS_HOURS) // 6 + 1)
@@ -207,7 +207,6 @@ def build_refs_24hr_ensemble_windows(
         raw_entries: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
         member_labels: list[str] = []
 
-        # 1. HRRR and RRFS across current & lagged synoptic runs
         for syn_dt in syn_runs:
             for m_key, m_model, m_prods in [
                 ("hrrr", "hrrr", ["prs", "sfc"]),
@@ -221,7 +220,6 @@ def build_refs_24hr_ensemble_windows(
                     raw_entries.append((glon, glat, max_2d))
                     member_labels.append(f"{m_model.upper()}_{syn_dt:%H}Z")
 
-        # 2. REFS M01-M05 across current & lagged synoptic runs
         for syn_dt in syn_runs:
             for mem in REFS_MEMBERS:
                 start_fxx = max(0, int((win_start - syn_dt).total_seconds() // 3600))
@@ -255,7 +253,10 @@ def build_refs_24hr_ensemble_windows(
                     member_labels.append(f"REFS_{mem}_{syn_dt:%H}Z")
 
         if not raw_entries or ref_lats is None or ref_lons is None:
-            print(f"[WARN] No ensemble members available for +{offset_hr:02d}h..+{offset_hr+window_hours:02d}h")
+            print(
+                f"[WARN] No ensemble members available for +{offset_hr:02d}h..+{offset_hr+window_hours:02d}h",
+                flush=True,
+            )
             continue
 
         aligned = [_regrid_to_ref(glon, glat, g, ref_lons, ref_lats) for glon, glat, g in raw_entries]
@@ -270,7 +271,8 @@ def build_refs_24hr_ensemble_windows(
 
         print(
             f"[INFO] 24-hr window +{offset_hr:02d}h..+{offset_hr+window_hours:02d}h: "
-            f"N={stacked.shape[0]} members -> {member_labels}"
+            f"N={stacked.shape[0]} members -> {member_labels}",
+            flush=True,
         )
 
         windows_out.append(
