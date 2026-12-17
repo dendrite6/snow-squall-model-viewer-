@@ -71,10 +71,12 @@ def _regrid_to_ref(
     return _sanitize_2d(out, fill_val=0.0)
 
 
-def _primary_member(member: str) -> str:
+def _primary_member(member: str | int) -> int | str:
+    if isinstance(member, int):
+        return member
     digits = "".join(ch for ch in str(member) if ch.isdigit())
     if digits:
-        return f"m{int(digits):03d}"
+        return int(digits)
     return str(member).lower()
 
 
@@ -83,7 +85,7 @@ def _try_grid_cached(
     products: list[str],
     init_dt: datetime,
     fxx: int,
-    member: str | None = None,
+    member: str | int | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
     from .physics import compute_snsq_and_diagnostics
 
@@ -232,14 +234,7 @@ def build_refs_24hr_ensemble_windows(
                 vtime = current_syn_dt + timedelta(hours=fxx)
                 if not (win_start <= vtime < win_end):
                     continue
-                res = None
-                for mdl, prods in [
-                    ("rrfs", ["prslev", "prs"]),
-                    ("refs", ["prslev", "prs"]),
-                ]:
-                    res = _try_grid_cached(mdl, prods, current_syn_dt, fxx, member=mem)
-                    if res is not None:
-                        break
+                res = _try_grid_cached("rrfs", ["prslevnomads", "2dfldnomads"], current_syn_dt, fxx, member=mem)
                 if res is not None:
                     glat, glon, gsnsq = res
                     if ref_lats is None or ref_lons is None:
