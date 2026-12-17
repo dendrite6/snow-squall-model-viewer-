@@ -20,7 +20,7 @@ permissions:
 jobs:
   generate-maps:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 180
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -42,7 +42,7 @@ jobs:
           pip install -r requirements.txt
 
       - name: Run Snow Squall Model Viewer Pipeline
-        timeout-minutes: 22
+        timeout-minutes: 170
         env:
           SNSQ_INIT_TIME: ${{ github.event.inputs.init_time }}
           PYTHONWARNINGS: ignore::FutureWarning,ignore::UserWarning
