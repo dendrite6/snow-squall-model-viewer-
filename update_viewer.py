@@ -1,7 +1,9 @@
 import argparse
 from datetime import datetime, timezone
+import gc
 import json
 import os
+import matplotlib.pyplot as plt
 
 from snsq_viewer.config import ENSEMBLE_STEP_OFFSETS_HOURS, ENSEMBLE_WINDOW_HOURS, latest_synoptic_dt
 from snsq_viewer.ensemble import build_refs_24hr_ensemble_windows
@@ -26,6 +28,18 @@ def parse_args():
     return parser.parse_args()
 
 
+def _write_manifest(ref_dt: datetime, generated_files: list[str]):
+    os.makedirs("docs", exist_ok=True)
+    manifest = {
+        "updated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "synoptic_reference_utc": ref_dt.strftime("%Y-%m-%d %H:%M UTC"),
+        "ensemble_24hr_step_offsets_hours": ENSEMBLE_STEP_OFFSETS_HOURS,
+        "maps": sorted(set(generated_files)),
+    }
+    with open(os.path.join("docs", "manifest.json"), "w", encoding="utf-8") as fp:
+        json.dump(manifest, fp, indent=2)
+
+
 def main():
     args = parse_args()
     if args.init_time.strip():
@@ -37,10 +51,12 @@ def main():
         explicit_dt = None
         ref_dt = latest_synoptic_dt(datetime.now(timezone.utc))
 
+    print(f"Starting Snow Squall Model Viewer Pipeline for synoptic ref {ref_dt:%Y-%m-%d %H}Z", flush=True)
     det_runs = {}
     generated_files = []
 
     for model_key in ("hrrr", "rrfs"):
+        print(f"Running deterministic model: {model_key.upper()}", flush=True)
         run_data = run_deterministic_model(model_key, explicit_init_dt=explicit_dt)
         if run_data is not None:
             det_runs[model_key] = run_data
@@ -50,7 +66,11 @@ def main():
                 for fname in sorted(files):
                     if fname.endswith(".png"):
                         generated_files.append(os.path.relpath(os.path.join(root, fname), "docs").replace("\\", "/"))
+            _write_manifest(ref_dt, generated_files)
+        plt.close("all")
+        gc.collect()
 
+    print("Building 24-hr stepped ensemble windows (+00h up to +60h)...", flush=True)
     ens_windows = build_refs_24hr_ensemble_windows(
         reference_dt=ref_dt,
         det_runs=det_runs,
@@ -64,22 +84,13 @@ def main():
         if os.path.isdir(e_dir):
             for fname in sorted(os.listdir(e_dir)):
                 if fname.endswith(".png"):
-                    rel = os.path.relpath(os.path.join(e_dir, fname), "docs").replace("\\", "/")
-                    if rel not in generated_files:
-                        generated_files.append(rel)
+                    generated_files.append(os.path.relpath(os.path.join(e_dir, fname), "docs").replace("\\", "/"))
+        _write_manifest(ref_dt, generated_files)
+        plt.close("all")
+        gc.collect()
 
-    generated_files = sorted(generated_files)
-    manifest = {
-        "updated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
-        "synoptic_reference_utc": ref_dt.strftime("%Y-%m-%d %H:%M UTC"),
-        "ensemble_24hr_step_offsets_hours": ENSEMBLE_STEP_OFFSETS_HOURS,
-        "maps": generated_files,
-    }
-    os.makedirs("docs", exist_ok=True)
-    with open(os.path.join("docs", "manifest.json"), "w", encoding="utf-8") as fp:
-        json.dump(manifest, fp, indent=2)
-
-    print(f"Generated {len(generated_files)} maps. Manifest written to docs/manifest.json.")
+    _write_manifest(ref_dt, generated_files)
+    print(f"Generated {len(set(generated_files))} maps. Manifest written to docs/manifest.json.", flush=True)
 
 
 if __name__ == "__main__":
