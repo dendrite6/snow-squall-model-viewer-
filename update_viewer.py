@@ -65,7 +65,9 @@ def main():
             for root, _, files in os.walk(m_dir):
                 for fname in sorted(files):
                     if fname.endswith(".png"):
-                        generated_files.append(os.path.relpath(os.path.join(root, fname), "docs").replace("\\", "/"))
+                        generated_files.append(
+                            os.path.relpath(os.path.join(root, fname), "docs").replace("\\", "/")
+                        )
             _write_manifest(ref_dt, generated_files)
         plt.close("all")
         gc.collect()
@@ -84,7 +86,9 @@ def main():
         if os.path.isdir(e_dir):
             for fname in sorted(os.listdir(e_dir)):
                 if fname.endswith(".png"):
-                    generated_files.append(os.path.relpath(os.path.join(e_dir, fname), "docs").replace("\\", "/"))
+                    rel = os.path.relpath(os.path.join(e_dir, fname), "docs").replace("\\", "/")
+                    if rel not in generated_files:
+                        generated_files.append(rel)
         _write_manifest(ref_dt, generated_files)
         plt.close("all")
         gc.collect()
