@@ -309,14 +309,14 @@
         <p>
           Combines 0–2 km mean relative humidity (RH &gt; 60% threshold), 0–2 km potential instability
           (&Delta;&theta;<sub>e</sub> = &theta;<sub>e,800</sub> &minus; &theta;<sub>e,sfc</sub>), and 0–2 km mean wind speed,
-          filtered for surface temperature &le; 1.5&deg;C (masked above 1.5&deg;C). MSLP (hPa) contours are overlaid.
+          filtered for surface temperature &le; 1.5&deg;C (masked above 1.5&deg;C). MSLP (hPa) contours appear on 3-hr and 6-hr composites.
         </p>
       </div>
       <div class="card">
         <h2>Ensemble &amp; Time Controls</h2>
         <ul>
-          <li><strong>Stepped 24-hr Ensemble:</strong> 24-hour mean, max, min, and exceedance probabilities (>0.1 to >5.0, including 0.9 bin) stepped every 6 hours up to +60 hours from initialization.</li>
-          <li><strong>Time Scrollbar:</strong> Drag the slider, click <em>◀ Prev</em> / <em>Next ▶</em>, or press Left/Right arrow keys to step through available forecast hours or 24-hour windows.</li>
+          <li><strong>Models &amp; Composites:</strong> HRRR and RRFS 3-hr, 6-hr, 24-hr, and full-runtime composites alongside REFS 24-hr mean, max, and exceedance probabilities (&gt;0.5, &gt;1.0, &gt;2.0, &gt;3.0, &gt;5.0) stepped every 6 hours up to +60 hours.</li>
+          <li><strong>Time Scrollbar:</strong> Drag the slider, click <em>◀ Prev</em> / <em>Next ▶</em>, or press Left/Right arrow keys to step through available windows.</li>
         </ul>
       </div>
     </section>
@@ -351,7 +351,6 @@
     };
 
     function parseMapPath(relPath) {
-      // Expected layout under docs/: maps/<model>/<run_dir>/<sub_or_step>/<filename>.png
       const clean = relPath.replace(/^\/+/, "");
       const parts = clean.split("/");
       const filename = parts[parts.length - 1] || clean;
@@ -370,7 +369,6 @@
         }
       }
 
-      // Extract sort key (forecast hour or window start hour)
       let sortHour = 9999;
       const winMatch = filename.match(/f(\d{3})_f(\d{3})/i) || subDir.match(/f(\d{3})_f(\d{3})/i);
       const stepMatch = filename.match(/_f(\d{3})\.png$/i);
@@ -548,7 +546,7 @@
         el.manifestMeta.textContent =
           `Updated: ${data.updated_utc || "N/A"} | Synoptic Ref: ${data.synoptic_reference_utc || "N/A"} | Maps: ${state.maps.length}`;
 
-        const preferredOrder = ["refs_ensemble", "rrfs", "hrrr", "gfs"];
+        const preferredOrder = ["refs_ensemble", "hrrr", "rrfs"];
         const models = [...new Set(state.maps.map((x) => x.model))].sort((a, b) => {
           const ia = preferredOrder.indexOf(a);
           const ib = preferredOrder.indexOf(b);
