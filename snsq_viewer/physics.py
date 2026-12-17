@@ -4,7 +4,12 @@ import numpy as np
 import xarray as xr
 
 
-def _select_var(ds: xr.Dataset, names: list[str], level_coord: str | None = None, level_val: float | None = None):
+def _select_var(
+    ds: xr.Dataset,
+    names: list[str],
+    level_coord: str | None = None,
+    level_val: float | None = None,
+):
     """Safely extract a variable and optional vertical level from an xarray Dataset."""
     for name in names:
         if name in ds:
@@ -77,9 +82,21 @@ def compute_snsq_and_diagnostics(ds: xr.Dataset) -> dict[str, np.ndarray]:
     dp_sfc = mpcalc.dewpoint_from_relative_humidity(temp_sfc_q, rh_2m_clean * units.percent)
     dp_800 = mpcalc.dewpoint_from_relative_humidity(temp_800_q, rh_800_clean * units.percent)
 
-    theta_e_sfc = mpcalc.equivalent_potential_temperature(pres_sfc_q, temp_sfc_q, dp_sfc).to(units.K).magnitude.astype(np.float32)
-    theta_e_800 = mpcalc.equivalent_potential_temperature(pres_800_q, temp_800_q, dp_800).to(units.K).magnitude.astype(np.float32)
-    theta_sfc = mpcalc.potential_temperature(pres_sfc_q, temp_sfc_q).to(units.K).magnitude.astype(np.float32)
+    theta_e_sfc = (
+        mpcalc.equivalent_potential_temperature(pres_sfc_q, temp_sfc_q, dp_sfc)
+        .to(units.K)
+        .magnitude.astype(np.float32)
+    )
+    theta_e_800 = (
+        mpcalc.equivalent_potential_temperature(pres_800_q, temp_800_q, dp_800)
+        .to(units.K)
+        .magnitude.astype(np.float32)
+    )
+    theta_sfc = (
+        mpcalc.potential_temperature(pres_sfc_q, temp_sfc_q)
+        .to(units.K)
+        .magnitude.astype(np.float32)
+    )
 
     delta_theta_e = np.nan_to_num(theta_e_800 - theta_e_sfc, nan=0.0, posinf=0.0, neginf=0.0)
 
