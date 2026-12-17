@@ -3,8 +3,8 @@ from datetime import datetime, timezone
 import json
 import os
 
-from snsq_viewer.config import latest_synoptic_dt
-from snsq_viewer.ensemble import ENSEMBLE_STEP_OFFSETS_HOURS, build_refs_24hr_ensemble_windows
+from snsq_viewer.config import ENSEMBLE_STEP_OFFSETS_HOURS, ENSEMBLE_WINDOW_HOURS, latest_synoptic_dt
+from snsq_viewer.ensemble import build_refs_24hr_ensemble_windows
 from snsq_viewer.models import run_deterministic_model
 from snsq_viewer.plotting import generate_deterministic_plots, generate_refs_ensemble_plots
 
@@ -40,7 +40,7 @@ def main():
     det_runs = {}
     generated_files = []
 
-    for model_key in ("rrfs", "hrrr", "gfs"):
+    for model_key in ("hrrr", "rrfs"):
         run_data = run_deterministic_model(model_key, explicit_init_dt=explicit_dt)
         if run_data is not None:
             det_runs[model_key] = run_data
@@ -55,7 +55,7 @@ def main():
         reference_dt=ref_dt,
         det_runs=det_runs,
         step_offsets_hours=ENSEMBLE_STEP_OFFSETS_HOURS,
-        window_hours=24,
+        window_hours=ENSEMBLE_WINDOW_HOURS,
     )
     for ens_win in ens_windows:
         generate_refs_ensemble_plots(ens_win, out_root=args.out_dir)
