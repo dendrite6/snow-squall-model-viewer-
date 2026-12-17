@@ -11,6 +11,8 @@ VAR_SEARCH_PATTERN = (
     "(surface|mean sea level|2 m above ground|10 m above ground|800 mb)"
 )
 
+_FORECAST_DS_CACHE: dict[tuple[str, str, int], xr.Dataset | None] = {}
+
 
 def resolve_latest_synoptic_run(model_key: str, reference_dt: datetime | None = None) -> tuple[datetime, Herbie] | None:
     """Find the most recent available synoptic run (00Z, 06Z, 12Z, 18Z) for a deterministic model."""
@@ -28,7 +30,7 @@ def resolve_latest_synoptic_run(model_key: str, reference_dt: datetime | None = 
                     priority=cfg["priorities"],
                     verbose=False,
                 )
-                if H.grib is not None:
+                if getattr(H, "grib", None) is not None:
                     return cand_dt, H
             except Exception:
                 continue
@@ -40,9 +42,15 @@ def _open_forecast_dataset(
     init_dt: datetime,
     fxx: int,
 ) -> xr.Dataset | None:
-    """Fetch and merge xarray datasets for a single forecast hour."""
+    """Fetch and merge xarray datasets for a single forecast hour with in-memory caching."""
+    cache_key = (model_key, init_dt.strftime("%Y%m%d%H"), int(fxx))
+    if cache_key in _FORECAST_DS_CACHE:
+        return _FORECAST_DS_CACHE[cache_key]
+
     cfg = DETERMINISTIC_MODELS[model_key]
     date_str = init_dt.strftime("%Y-%m-%d %H:00")
+    result_ds: xr.Dataset | None = None
+
     for prod in cfg["products"]:
         try:
             H = Herbie(
@@ -53,17 +61,22 @@ def _open_forecast_dataset(
                 priority=cfg["priorities"],
                 verbose=False,
             )
-            if H.grib is None:
+            if getattr(H, "grib", None) is None:
                 continue
             ds_list = H.xarray(VAR_SEARCH_PATTERN, remove_grib=True)
             if isinstance(ds_list, list):
                 if not ds_list:
                     continue
-                return xr.merge(ds_list, compat="override", join="outer")
-            return ds_list
+                result_ds = xr.merge(ds_list, compat="override", join="outer")
+            else:
+                result_ds = ds_list
+            if result_ds is not None:
+                break
         except Exception:
             continue
-    return None
+
+    _FORECAST_DS_CACHE[cache_key] = result_ds
+    return result_ds
 
 
 def run_deterministic_model(
@@ -107,6 +120,8 @@ def run_deterministic_model(
     if not steps_data or lats is None or lons is None:
         print(f"[{cfg['label']}] No valid forecast steps processed for {init_dt:%Y-%m-%d %H}Z.")
         return None
+
+    print(f"[{cfg['label']}] {init_dt:%Y-%m-%d %H}Z processed {len(steps_data)}/{len(forecast_hours)} forecast steps.")
 
     return {
         "model_key": model_key,
