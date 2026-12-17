@@ -213,8 +213,16 @@ def build_refs_24hr_ensemble_windows(
                     ref_lats, ref_lons = glat, glon
                 raw_entries.append((glon, glat, max_2d))
                 member_labels.append(f"{m_model.upper()}_{current_syn_dt:%H}Z")
+                print(
+                    f"[INFO] Window +{offset_hr:02d}h..+{offset_hr+window_hours:02d}h: added {m_model.upper()}_{current_syn_dt:%H}Z",
+                    flush=True,
+                )
 
         for mem in REFS_MEMBERS:
+            print(
+                f"[INFO] Window +{offset_hr:02d}h..+{offset_hr+window_hours:02d}h: fetching REFS {mem}...",
+                flush=True,
+            )
             start_fxx = max(0, int((win_start - current_syn_dt).total_seconds() // 3600))
             end_fxx = int((win_end - current_syn_dt).total_seconds() // 3600)
             step_grids = []
@@ -244,6 +252,15 @@ def build_refs_24hr_ensemble_windows(
                 max_2d = np.maximum(0.0, np.max(np.stack(step_grids, axis=0), axis=0))
                 raw_entries.append((mem_lons, mem_lats, max_2d))
                 member_labels.append(f"REFS_{mem}_{current_syn_dt:%H}Z")
+                print(
+                    f"[INFO] Window +{offset_hr:02d}h..+{offset_hr+window_hours:02d}h: REFS {mem} added ({len(step_grids)} steps)",
+                    flush=True,
+                )
+            else:
+                print(
+                    f"[INFO] Window +{offset_hr:02d}h..+{offset_hr+window_hours:02d}h: REFS {mem} had no steps",
+                    flush=True,
+                )
 
         if not raw_entries or ref_lats is None or ref_lons is None:
             print(
