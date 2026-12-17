@@ -309,14 +309,14 @@
         <p>
           Combines 0–2 km mean relative humidity (RH &gt; 60% threshold), 0–2 km potential instability
           (&Delta;&theta;<sub>e</sub> = &theta;<sub>e,800</sub> &minus; &theta;<sub>e,sfc</sub>), and 0–2 km mean wind speed,
-          filtered for surface temperature &le; 1.5&deg;C (masked above 1.5&deg;C). MSLP (hPa) contours appear on 3-hr and 6-hr composites.
+          filtered for surface temperature &le; 1.5&deg;C (masked above 1.5&deg;C). MSLP (hPa) contours appear on hourly deterministic maps.
         </p>
       </div>
       <div class="card">
         <h2>Ensemble &amp; Time Controls</h2>
         <ul>
-          <li><strong>Models &amp; Composites:</strong> HRRR and RRFS 3-hr, 6-hr, 24-hr, and full-runtime composites alongside REFS 24-hr mean, max, and exceedance probabilities (&gt;0.5, &gt;1.0, &gt;2.0, &gt;3.0, &gt;5.0) stepped every 6 hours up to +60 hours.</li>
-          <li><strong>Time Scrollbar:</strong> Drag the slider, click <em>◀ Prev</em> / <em>Next ▶</em>, or press Left/Right arrow keys to step through available windows.</li>
+          <li><strong>Deterministic &amp; Composites:</strong> Hourly HRRR (0–48h) and RRFS (0–84h) SNSQ + MSLP maps, 24-hr max composites, and full-runtime max composites.</li>
+          <li><strong>REFS 24-hr Ensemble:</strong> Ensemble mean, max, and exceedance probabilities (&gt;0.5, &gt;1.0, &gt;2.0, &gt;3.0, &gt;5.0) stepped every 12 hours up to +60 hours.</li>
         </ul>
       </div>
     </section>
@@ -362,7 +362,6 @@
       if (model === "refs_ensemble") {
         if (filename.includes("_mean_")) category = "24hr_mean";
         else if (filename.includes("_max_")) category = "24hr_max";
-        else if (filename.includes("_min_")) category = "24hr_min";
         else if (filename.includes("_prob_gt_")) {
           const m = filename.match(/prob_gt_([0-9p]+)/);
           category = m ? `prob_gt_${m[1].replace("p", ".")}` : "probability";
