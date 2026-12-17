@@ -20,7 +20,7 @@ permissions:
 jobs:
   generate-maps:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 60
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -29,6 +29,15 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: 'pip'
+
+      - name: Cache Cartopy Natural Earth Data
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/cartopy
+          key: cartopy-ne-v1-${{ hashFiles('snsq_viewer/plotting.py') }}
+          restore-keys: |
+            cartopy-ne-v1-
 
       - name: Install System Dependencies for Cartopy & eccodes
         run: |
@@ -42,15 +51,17 @@ jobs:
           pip install -r requirements.txt
 
       - name: Run Snow Squall Model Viewer Pipeline
-        timeout-minutes: 170
+        timeout-minutes: 25
         env:
           SNSQ_INIT_TIME: ${{ github.event.inputs.init_time }}
           PYTHONWARNINGS: ignore::FutureWarning,ignore::UserWarning
+          OMP_NUM_THREADS: "2"
+          OPENBLAS_NUM_THREADS: "2"
         run: |
           if [ -n "$SNSQ_INIT_TIME" ]; then
-            python update_viewer.py --init-time "$SNSQ_INIT_TIME"
+            python -u update_viewer.py --init-time "$SNSQ_INIT_TIME"
           else
-            python update_viewer.py
+            python -u update_viewer.py
           fi
 
       - name: Commit and Push Updated Viewer Assets
