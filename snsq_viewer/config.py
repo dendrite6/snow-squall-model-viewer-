@@ -2,15 +2,13 @@ from datetime import datetime, timedelta, timezone
 
 SYNOPTIC_HOURS = (0, 6, 12, 18)
 
-# Composite windows requested (hours) — 1hr omitted for faster runs
+# Composite windows requested (hours) — 3hr and 6hr removed; 24hr + full_runtime used
 COMPOSITE_WINDOWS = {
-    "3hr": 3,
-    "6hr": 6,
     "24hr": 24,
 }
 
-# Stepped 24-hr ensemble start offsets (hours) up to +60h from initialization
-ENSEMBLE_STEP_OFFSETS_HOURS = [0, 6, 12, 18, 24, 30, 36]
+# Stepped 24-hr ensemble start offsets (every 12h) up to +60h from initialization
+ENSEMBLE_STEP_OFFSETS_HOURS = [0, 12, 24, 36]
 ENSEMBLE_WINDOW_HOURS = 24
 
 # Exceedance thresholds for REFS ensemble 24-hr probabilities
@@ -44,7 +42,7 @@ PROB_BOUNDS = [0.0, 0.2, 0.4, 0.6, 0.8, 0.9, 1.0]
 # Domain extent (lon_min, lon_max, lat_min, lat_max)
 MAP_EXTENT = [-122.0, -66.0, 34.0, 49.0]
 
-# Deterministic synoptic model definitions (GFS omitted; only HRRR and RRFS)
+# Deterministic synoptic model definitions (GFS omitted; HRRR out to 48h, RRFS out to 84h)
 DETERMINISTIC_MODELS = {
     "hrrr": {
         "label": "HRRR",
@@ -58,7 +56,7 @@ DETERMINISTIC_MODELS = {
         "label": "RRFS",
         "herbie_model": "rrfs",
         "products": ["prslev", "prs"],
-        "max_fxx": 60,
+        "max_fxx": 84,
         "step_hours": 1,
         "priorities": ["aws", "nomads"],
     },
