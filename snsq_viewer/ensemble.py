@@ -5,10 +5,9 @@ import numpy as np
 from .config import (
     ENSEMBLE_STEP_OFFSETS_HOURS,
     ENSEMBLE_WINDOW_HOURS,
-    LAG_OFFSETS_HOURS,
     PROB_THRESHOLDS,
     REFS_MEMBERS,
-    synoptic_candidates,
+    latest_synoptic_dt,
 )
 
 _GRID_CACHE: dict[tuple, tuple[np.ndarray, np.ndarray, np.ndarray] | None] = {}
@@ -72,16 +71,11 @@ def _regrid_to_ref(
     return _sanitize_2d(out, fill_val=0.0)
 
 
-def _member_candidates(member: str) -> list:
+def _primary_member(member: str) -> str:
     digits = "".join(ch for ch in str(member) if ch.isdigit())
-    cands = []
     if digits:
-        num = int(digits)
-        cands.extend([f"m{num:03d}", num, f"m{num:02d}"])
-    low = str(member).lower()
-    if low not in cands:
-        cands.append(low)
-    return cands
+        return f"m{int(digits):03d}"
+    return str(member).lower()
 
 
 def _try_grid_cached(
@@ -93,47 +87,45 @@ def _try_grid_cached(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
     from .physics import compute_snsq_and_diagnostics
 
-    mem_key = str(member).lower() if member is not None else None
-    cache_key = (model, tuple(products), init_dt.strftime("%Y%m%d%H"), int(fxx), mem_key)
+    mem_arg = _primary_member(member) if member is not None else None
+    cache_key = (model, tuple(products), init_dt.strftime("%Y%m%d%H"), int(fxx), mem_arg)
     if cache_key in _GRID_CACHE:
         return _GRID_CACHE[cache_key]
 
     date_str = init_dt.strftime("%Y-%m-%d %H:00")
-    member_list = _member_candidates(member) if member is not None else [None]
 
-    for m_cand in member_list:
-        for prod in products:
-            try:
-                kwargs = dict(
-                    model=model,
-                    product=prod,
-                    fxx=fxx,
-                    priority=["aws", "nomads", "google"],
-                    verbose=False,
-                )
-                if m_cand is not None:
-                    kwargs["member"] = m_cand
+    for prod in products:
+        try:
+            kwargs = dict(
+                model=model,
+                product=prod,
+                fxx=fxx,
+                priority=["aws", "nomads"],
+                verbose=False,
+            )
+            if mem_arg is not None:
+                kwargs["member"] = mem_arg
 
-                H = Herbie(date_str, **kwargs)
-                if getattr(H, "grib", None) is None:
-                    continue
-                ds_list = H.xarray(
-                    "(TMP|RH|UGRD|VGRD|PRES):(surface|2 m above ground|10 m above ground|800 mb)",
-                    remove_grib=True,
-                )
-                ds = ds_list[0] if isinstance(ds_list, list) and ds_list else ds_list
-                if ds is None:
-                    continue
-                diag = compute_snsq_and_diagnostics(ds)
-                result = (
-                    np.asarray(ds["latitude"].values, dtype=np.float32),
-                    np.asarray(ds["longitude"].values, dtype=np.float32),
-                    _sanitize_2d(diag["snsq"], fill_val=0.0),
-                )
-                _GRID_CACHE[cache_key] = result
-                return result
-            except Exception:
+            H = Herbie(date_str, **kwargs)
+            if getattr(H, "grib", None) is None:
                 continue
+            ds_list = H.xarray(
+                "(TMP|RH|UGRD|VGRD|PRES):(surface|2 m above ground|10 m above ground|800 mb)",
+                remove_grib=True,
+            )
+            ds = ds_list[0] if isinstance(ds_list, list) and ds_list else ds_list
+            if ds is None:
+                continue
+            diag = compute_snsq_and_diagnostics(ds)
+            result = (
+                np.asarray(ds["latitude"].values, dtype=np.float32),
+                np.asarray(ds["longitude"].values, dtype=np.float32),
+                _sanitize_2d(diag["snsq"], fill_val=0.0),
+            )
+            _GRID_CACHE[cache_key] = result
+            return result
+        except Exception:
+            continue
 
     _GRID_CACHE[cache_key] = None
     return None
@@ -191,66 +183,67 @@ def build_refs_24hr_ensemble_windows(
 ) -> list[dict]:
     """
     Build 24-hr ensemble windows (mean, max, exceedance probabilities) stepped every 12 hours
-    up to +60h from reference_dt using current & lagged HRRR/RRFS plus REFS M01-M05.
+    up to +60h from reference_dt using only the current synoptic cycle (no time lagging).
     """
-    syn_runs = synoptic_candidates(reference_dt, max_lookback_runs=max(LAG_OFFSETS_HOURS) // 6 + 1)
-    syn_runs = [dt for dt in syn_runs if dt.hour in (0, 6, 12, 18)][: len(LAG_OFFSETS_HOURS)]
-
+    current_syn_dt = latest_synoptic_dt(reference_dt)
     windows_out: list[dict] = []
 
     for offset_hr in step_offsets_hours:
         win_start = reference_dt + timedelta(hours=offset_hr)
         win_end = win_start + timedelta(hours=window_hours)
+        print(
+            f"[INFO] Starting 24-hr ensemble window +{offset_hr:02d}h..+{offset_hr+window_hours:02d}h "
+            f"(current cycle {current_syn_dt:%Y-%m-%d %H}Z only)",
+            flush=True,
+        )
 
         ref_lats = None
         ref_lons = None
         raw_entries: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
         member_labels: list[str] = []
 
-        for syn_dt in syn_runs:
-            for m_key, m_model, m_prods in [
-                ("hrrr", "hrrr", ["prs", "sfc"]),
-                ("rrfs", "rrfs", ["prs", "prslev"]),
-            ]:
-                det_res = _det_window_max(det_runs, m_key, m_model, m_prods, syn_dt, win_start, win_end)
-                if det_res is not None:
-                    glat, glon, max_2d = det_res
+        for m_key, m_model, m_prods in [
+            ("hrrr", "hrrr", ["prs", "sfc"]),
+            ("rrfs", "rrfs", ["prs", "prslev"]),
+        ]:
+            det_res = _det_window_max(det_runs, m_key, m_model, m_prods, current_syn_dt, win_start, win_end)
+            if det_res is not None:
+                glat, glon, max_2d = det_res
+                if ref_lats is None or ref_lons is None:
+                    ref_lats, ref_lons = glat, glon
+                raw_entries.append((glon, glat, max_2d))
+                member_labels.append(f"{m_model.upper()}_{current_syn_dt:%H}Z")
+
+        for mem in REFS_MEMBERS:
+            start_fxx = max(0, int((win_start - current_syn_dt).total_seconds() // 3600))
+            end_fxx = int((win_end - current_syn_dt).total_seconds() // 3600)
+            step_grids = []
+            mem_lats = mem_lons = None
+
+            for fxx in range(start_fxx, end_fxx + 1):
+                vtime = current_syn_dt + timedelta(hours=fxx)
+                if not (win_start <= vtime < win_end):
+                    continue
+                res = None
+                for mdl, prods in [
+                    ("rrfs", ["prslev", "prs"]),
+                    ("refs", ["prslev", "prs"]),
+                ]:
+                    res = _try_grid_cached(mdl, prods, current_syn_dt, fxx, member=mem)
+                    if res is not None:
+                        break
+                if res is not None:
+                    glat, glon, gsnsq = res
                     if ref_lats is None or ref_lons is None:
                         ref_lats, ref_lons = glat, glon
-                    raw_entries.append((glon, glat, max_2d))
-                    member_labels.append(f"{m_model.upper()}_{syn_dt:%H}Z")
+                    if mem_lats is None or mem_lons is None:
+                        mem_lats, mem_lons = glat, glon
+                    step_grids.append(_regrid_to_ref(glon, glat, gsnsq, mem_lons, mem_lats))
 
-        for syn_dt in syn_runs:
-            for mem in REFS_MEMBERS:
-                start_fxx = max(0, int((win_start - syn_dt).total_seconds() // 3600))
-                end_fxx = int((win_end - syn_dt).total_seconds() // 3600)
-                step_grids = []
-                mem_lats = mem_lons = None
-
-                for fxx in range(start_fxx, end_fxx + 1):
-                    vtime = syn_dt + timedelta(hours=fxx)
-                    if not (win_start <= vtime < win_end):
-                        continue
-                    res = None
-                    for mdl, prods in [
-                        ("rrfs", ["prslevnomads", "2dfldnomads", "prslev", "prs"]),
-                        ("refs", ["prslev", "prs", "mean", "spread"]),
-                    ]:
-                        res = _try_grid_cached(mdl, prods, syn_dt, fxx, member=mem)
-                        if res is not None:
-                            break
-                    if res is not None:
-                        glat, glon, gsnsq = res
-                        if ref_lats is None or ref_lons is None:
-                            ref_lats, ref_lons = glat, glon
-                        if mem_lats is None or mem_lons is None:
-                            mem_lats, mem_lons = glat, glon
-                        step_grids.append(_regrid_to_ref(glon, glat, gsnsq, mem_lons, mem_lats))
-
-                if step_grids and mem_lats is not None and mem_lons is not None:
-                    max_2d = np.maximum(0.0, np.max(np.stack(step_grids, axis=0), axis=0))
-                    raw_entries.append((mem_lons, mem_lats, max_2d))
-                    member_labels.append(f"REFS_{mem}_{syn_dt:%H}Z")
+            if step_grids and mem_lats is not None and mem_lons is not None:
+                max_2d = np.maximum(0.0, np.max(np.stack(step_grids, axis=0), axis=0))
+                raw_entries.append((mem_lons, mem_lats, max_2d))
+                member_labels.append(f"REFS_{mem}_{current_syn_dt:%H}Z")
 
         if not raw_entries or ref_lats is None or ref_lons is None:
             print(
@@ -270,7 +263,7 @@ def build_refs_24hr_ensemble_windows(
         }
 
         print(
-            f"[INFO] 24-hr window +{offset_hr:02d}h..+{offset_hr+window_hours:02d}h: "
+            f"[INFO] Completed 24-hr window +{offset_hr:02d}h..+{offset_hr+window_hours:02d}h: "
             f"N={stacked.shape[0]} members -> {member_labels}",
             flush=True,
         )
