@@ -39,7 +39,7 @@ def _base_map_axes(figsize=(12, 8), dpi=120):
 
 
 def _overlay_mslp(ax, lons: np.ndarray, lats: np.ndarray, mslp_hpa: np.ndarray | None):
-    """Overlay mean sea-level pressure (MSLP, hPa) contours without surface theta."""
+    """Overlay mean sea-level pressure (MSLP, hPa) contours on hourly deterministic maps."""
     if mslp_hpa is None:
         return
     clean_mslp = np.nan_to_num(np.asarray(mslp_hpa, dtype=np.float32), nan=1013.25)
@@ -125,8 +125,8 @@ def plot_snsq_grid(
 
 def generate_deterministic_plots(run_data: dict, out_root: str = "docs/maps"):
     """
-    Generate 3hr, 6hr, 24hr, and full-runtime max composite maps for HRRR or RRFS.
-    MSLP contours are overlaid only on 3hr and 6hr composite maps.
+    Generate hourly deterministic SNSQ maps (with MSLP contours), 24-hr max composites,
+    and full-runtime max composites for HRRR and RRFS.
     """
     model_key = run_data["model_key"]
     label = run_data["label"]
@@ -141,9 +141,26 @@ def generate_deterministic_plots(run_data: dict, out_root: str = "docs/maps"):
     model_dir = os.path.join(out_root, model_key, init_dt.strftime("%Y%m%d_%HZ"))
     sorted_fxx = sorted(steps.keys())
 
+    # 1. Hourly deterministic maps with MSLP contours
+    hourly_dir = os.path.join(model_dir, "hourly")
+    for fxx in sorted_fxx:
+        step_diag = steps[fxx]
+        vtime = init_dt + timedelta(hours=fxx)
+        masked_snsq = np.ma.masked_where(step_diag["rh_0_2km"] < 60.0, step_diag["snsq"])
+        plot_snsq_grid(
+            lons,
+            lats,
+            masked_snsq,
+            step_diag.get("mslp"),
+            title=f"{label} Hourly SNSQ & MSLP (F{fxx:03d}) — Init {init_dt:%Y-%m-%d %H}Z",
+            subtitle=f"Valid {vtime:%Y-%m-%d %H}Z | MSLP (hPa)",
+            out_path=os.path.join(hourly_dir, f"snsq_{model_key}_f{fxx:03d}.png"),
+            include_mslp=True,
+        )
+
+    # 2. Configured composite windows (24hr) without MSLP
     for win_name, win_hours in COMPOSITE_WINDOWS.items():
         win_dir = os.path.join(model_dir, win_name)
-        add_mslp = win_name in ("3hr", "6hr")
         for start_fxx in range(0, max(sorted_fxx) + 1, win_hours):
             end_fxx = start_fxx + win_hours
             window_keys = [k for k in sorted_fxx if start_fxx <= k < end_fxx]
@@ -154,21 +171,20 @@ def generate_deterministic_plots(run_data: dict, out_root: str = "docs/maps"):
             comp_max = np.ma.masked_where(
                 window_mask, np.nanmax(np.stack(window_snsq, axis=0), axis=0)
             )
-            anchor_step = max(window_keys)
             v_start = init_dt + timedelta(hours=start_fxx)
             v_end = init_dt + timedelta(hours=end_fxx)
-            mslp_note = f" | MSLP (hPa) at F{anchor_step:03d}" if add_mslp else ""
             plot_snsq_grid(
                 lons,
                 lats,
                 comp_max,
-                steps[anchor_step].get("mslp") if add_mslp else None,
+                None,
                 title=f"{label} {win_name.upper()} Max Composite SNSQ — Init {init_dt:%Y-%m-%d %H}Z",
-                subtitle=f"Window {v_start:%m/%d %H}Z to {v_end:%m/%d %H}Z{mslp_note}",
+                subtitle=f"Window {v_start:%m/%d %H}Z to {v_end:%m/%d %H}Z",
                 out_path=os.path.join(win_dir, f"comp_{win_name}_f{start_fxx:03d}_f{end_fxx:03d}.png"),
-                include_mslp=add_mslp,
+                include_mslp=False,
             )
 
+    # 3. Full-runtime max composite across all processed forecast hours
     all_snsq = np.stack([steps[k]["snsq"] for k in sorted_fxx], axis=0)
     all_mask = np.logical_and.reduce([steps[k]["rh_0_2km"] < 60.0 for k in sorted_fxx])
     full_max = np.ma.masked_where(all_mask, np.nanmax(all_snsq, axis=0))
