@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 SYNOPTIC_HOURS = (0, 6, 12, 18)
 
-# Composite windows requested (hours) — 3hr and 6hr removed; 24hr + full_runtime used
+# Composite windows requested (hours) — 24hr + full_runtime used
 COMPOSITE_WINDOWS = {
     "24hr": 24,
 }
@@ -62,9 +62,9 @@ DETERMINISTIC_MODELS = {
     },
 }
 
-# REFS ensemble configuration: HRRR (current + lagged) + RRFS (current + lagged) + M01-M05
+# REFS ensemble configuration: current synoptic cycle only (time lagging disabled)
 REFS_MEMBERS = ["M01", "M02", "M03", "M04", "M05"]
-LAG_OFFSETS_HOURS = [0, 6, 12]
+LAG_OFFSETS_HOURS = [0]
 
 
 def latest_synoptic_dt(reference_dt: datetime | None = None) -> datetime:
