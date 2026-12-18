@@ -84,7 +84,7 @@ def run_deterministic_model(
     explicit_init_dt: datetime | None = None,
 ) -> dict | None:
     """
-    Run SNSQ and baroclinic diagnostics over forecast hours for RRFS, HRRR, or GFS
+    Run SNSQ and baroclinic diagnostics over forecast hours for HRRR or RRFS
     using synoptic initialization times (00Z, 06Z, 12Z, 18Z).
     """
     cfg = DETERMINISTIC_MODELS[model_key]
@@ -95,7 +95,7 @@ def run_deterministic_model(
     else:
         resolved = resolve_latest_synoptic_run(model_key)
         if resolved is None:
-            print(f"[{cfg['label']}] No synoptic run found.")
+            print(f"[{cfg['label']}] No synoptic run found.", flush=True)
             return None
         init_dt, _ = resolved
 
@@ -115,13 +115,16 @@ def run_deterministic_model(
             diag = compute_snsq_and_diagnostics(ds)
             steps_data[fxx] = diag
         except Exception as exc:
-            print(f"[{cfg['label']}] {init_dt:%Y-%m-%d %H}Z F{fxx:03d} failed: {exc}")
+            print(f"[{cfg['label']}] {init_dt:%Y-%m-%d %H}Z F{fxx:03d} failed: {exc}", flush=True)
 
     if not steps_data or lats is None or lons is None:
-        print(f"[{cfg['label']}] No valid forecast steps processed for {init_dt:%Y-%m-%d %H}Z.")
+        print(f"[{cfg['label']}] No valid forecast steps processed for {init_dt:%Y-%m-%d %H}Z.", flush=True)
         return None
 
-    print(f"[{cfg['label']}] {init_dt:%Y-%m-%d %H}Z processed {len(steps_data)}/{len(forecast_hours)} forecast steps.")
+    print(
+        f"[{cfg['label']}] {init_dt:%Y-%m-%d %H}Z processed {len(steps_data)}/{len(forecast_hours)} forecast steps.",
+        flush=True,
+    )
 
     return {
         "model_key": model_key,
