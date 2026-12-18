@@ -1,0 +1,213 @@
+from datetime import datetime, timedelta
+import glob
+import os
+import tempfile
+import zipfile
+import numpy as np
+from scipy.ndimage import gaussian_filter
+
+from .config import (
+    OUTLOOK_CLIM_DIR,
+    OUTLOOK_CLIM_WEIGHT,
+    OUTLOOK_INIT_HOUR,
+    OUTLOOK_SMOOTH_SIGMA,
+    OUTLOOK_WINDOWS,
+    REFS_MEMBERS,
+)
+from .ensemble import _det_window_max, _regrid_to_ref, _try_refs_member_grid_cached, clear_ensemble_caches
+
+
+def _rasterize_warning_shapefiles(
+    lons: np.ndarray,
+    lats: np.ndarray,
+    clim_dir: str = OUTLOOK_CLIM_DIR,
+) -> np.ndarray:
+    freq = np.zeros(lats.shape, dtype=np.float32)
+    if not clim_dir or not os.path.isdir(clim_dir):
+        return freq
+
+    try:
+        import shapefile
+        from matplotlib.path import Path
+    except Exception:
+        return freq
+
+    lon_min, lon_max = float(np.min(lons)), float(np.max(lons))
+    lat_min, lat_max = float(np.min(lats)), float(np.max(lats))
+    pts = np.column_stack([lons.ravel(), lats.ravel()])
+
+    shp_paths: list[str] = []
+    temp_dirs: list[tempfile.TemporaryDirectory] = []
+
+    for zip_path in sorted(glob.glob(os.path.join(clim_dir, "*.zip"))):
+        if "(1)." in os.path.basename(zip_path):
+            continue
+        tdir = tempfile.TemporaryDirectory()
+        temp_dirs.append(tdir)
+        try:
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                zf.extractall(tdir.name)
+            shp_paths.extend(glob.glob(os.path.join(tdir.name, "*.shp")))
+        except Exception:
+            continue
+
+    shp_paths.extend(sorted(glob.glob(os.path.join(clim_dir, "*.shp"))))
+
+    loaded_any = False
+    for shp_path in shp_paths:
+        if not os.path.isfile(shp_path) or os.path.getsize(shp_path) < 120:
+            continue
+        try:
+            sf = shapefile.Reader(shp_path)
+            if len(sf) == 0:
+                continue
+            for sr in sf.shapeRecords():
+                geom = sr.shape
+                if geom.shapeType == shapefile.NULL or not geom.points:
+                    continue
+                bbox = geom.bbox
+                if bbox[2] < lon_min or bbox[0] > lon_max or bbox[3] < lat_min or bbox[1] > lat_max:
+                    continue
+                parts = list(geom.parts) + [len(geom.points)]
+                poly_mask = np.zeros(pts.shape[0], dtype=bool)
+                for i in range(len(parts) - 1):
+                    ring = np.asarray(geom.points[parts[i]:parts[i + 1]], dtype=np.float64)
+                    if len(ring) >= 3:
+                        poly_mask |= Path(ring).contains_points(pts)
+                if np.any(poly_mask):
+                    freq.ravel()[poly_mask] += 1.0
+                    loaded_any = True
+        except Exception:
+            continue
+
+    for tdir in temp_dirs:
+        tdir.cleanup()
+
+    if not loaded_any:
+        return freq
+
+    freq = gaussian_filter(freq, sigma=max(1.0, OUTLOOK_SMOOTH_SIGMA))
+    max_val = float(np.max(freq))
+    if max_val > 0.0:
+        freq = np.clip(freq / max_val, 0.0, 1.0)
+    return freq.astype(np.float32)
+
+
+def build_snow_squall_outlooks(
+    init_dt: datetime,
+    det_runs: dict[str, dict],
+    members: list[str] | None = None,
+    include_deterministic: bool = True,
+    clim_dir: str = OUTLOOK_CLIM_DIR,
+    clim_weight: float = OUTLOOK_CLIM_WEIGHT,
+    smooth_sigma: float = OUTLOOK_SMOOTH_SIGMA,
+    force_hour: bool = False,
+) -> list[dict]:
+    if init_dt.hour != OUTLOOK_INIT_HOUR and not force_hour:
+        print(
+            f"[INFO] Skipping Snow Squall Outlook: init {init_dt:%Y-%m-%d %H}Z is not 00Z.",
+            flush=True,
+        )
+        return []
+
+    active_members = members if members is not None else REFS_MEMBERS
+    outlooks: list[dict] = []
+    clim_cache: dict[tuple[int, int], np.ndarray] = {}
+
+    for day_tag, start_fxx, end_fxx, day_label in OUTLOOK_WINDOWS:
+        win_start = init_dt + timedelta(hours=start_fxx)
+        win_end = init_dt + timedelta(hours=end_fxx)
+
+        ref_lats = ref_lons = None
+        raw_entries: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
+        member_labels: list[str] = []
+
+        if include_deterministic:
+            for m_key, m_model in [("hrrr", "HRRR"), ("rrfs", "RRFS")]:
+                det_res = _det_window_max(
+                    det_runs, m_key, init_dt, win_start, win_end, fetch_fallback=True
+                )
+                if det_res is not None:
+                    glat, glon, max_2d, valid_2d = det_res
+                    if ref_lats is None or ref_lons is None:
+                        ref_lats, ref_lons = glat, glon
+                    raw_entries.append((glon, glat, max_2d, valid_2d))
+                    member_labels.append(f"{m_model}_{init_dt:%H}Z")
+
+        for mem in active_members:
+            step_grids = []
+            step_valids = []
+            mem_lats = mem_lons = None
+            for fxx in range(start_fxx, end_fxx):
+                res = _try_refs_member_grid_cached(init_dt, fxx, mem)
+                if res is None:
+                    continue
+                glat, glon, gsnsq, gvalid = res
+                if ref_lats is None or ref_lons is None:
+                    ref_lats, ref_lons = glat, glon
+                if mem_lats is None or mem_lons is None:
+                    mem_lats, mem_lons = glat, glon
+                step_grids.append(_regrid_to_ref(glon, glat, gsnsq, mem_lons, mem_lats))
+                step_valids.append(
+                    _regrid_to_ref(glon, glat, gvalid.astype(np.float32), mem_lons, mem_lats) > 0.5
+                )
+            if step_grids and mem_lats is not None and mem_lons is not None:
+                raw_entries.append((
+                    mem_lons,
+                    mem_lats,
+                    np.maximum(0.0, np.max(np.stack(step_grids, axis=0), axis=0)),
+                    np.logical_or.reduce(step_valids),
+                ))
+                member_labels.append(f"REFS_{mem}_{init_dt:%H}Z")
+
+        if not raw_entries or ref_lats is None or ref_lons is None:
+            print(f"[WARN] No members available for {day_label}; skipping.", flush=True)
+            continue
+
+        aligned = [_regrid_to_ref(glon, glat, g, ref_lons, ref_lats) for glon, glat, g, _ in raw_entries]
+        aligned_valid = [
+            _regrid_to_ref(glon, glat, v.astype(np.float32), ref_lons, ref_lats) > 0.5
+            for glon, glat, _, v in raw_entries
+        ]
+        stacked = np.stack(aligned, axis=0)
+        any_valid = np.logical_or.reduce(np.stack(aligned_valid, axis=0), axis=0)
+
+        p_gt_1 = np.mean((stacked > 1.0).astype(np.float32), axis=0)
+        p_gt_3 = np.mean((stacked > 3.0).astype(np.float32), axis=0)
+
+        grid_key = ref_lats.shape
+        if grid_key not in clim_cache:
+            clim_cache[grid_key] = _rasterize_warning_shapefiles(ref_lons, ref_lats, clim_dir=clim_dir)
+        clim_norm = clim_cache[grid_key]
+
+        p_gt_1_adj = gaussian_filter(
+            np.clip(p_gt_1 * (1.0 + clim_weight * clim_norm), 0.0, 1.0), sigma=smooth_sigma
+        )
+        p_gt_3_adj = gaussian_filter(
+            np.clip(p_gt_3 * (1.0 + clim_weight * clim_norm), 0.0, 1.0), sigma=smooth_sigma
+        )
+
+        possible = (p_gt_1_adj > 0.30) | (p_gt_3_adj > 0.10)
+        likely = (p_gt_1_adj > 0.60) | (p_gt_3_adj > 0.30)
+
+        category = np.zeros(ref_lats.shape, dtype=np.int32)
+        category[possible] = 1
+        category[likely] = 2
+
+        outlooks.append({
+            "day_tag": day_tag,
+            "day_label": day_label,
+            "init_dt": init_dt,
+            "start_fxx": start_fxx,
+            "end_fxx": end_fxx,
+            "valid_start": win_start,
+            "valid_end": win_end,
+            "lats": ref_lats,
+            "lons": ref_lons,
+            "n_members": stacked.shape[0],
+            "member_labels": member_labels,
+            "category": np.ma.masked_where(~any_valid, category),
+        })
+
+    clear_ensemble_caches(clear_nn=False)
+    return outlooks
