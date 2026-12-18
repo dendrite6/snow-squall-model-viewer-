@@ -29,13 +29,14 @@ concurrency:
 env:
   PYTHONUNBUFFERED: "1"
   MPLBACKEND: "Agg"
-  CARTOPY_DATA_DIR: ${{ runner.cache }}/cartopy
-  SNSQ_MAP_DATA_DIR: ${{ github.workspace }}/assets/maps
   ALLOW_NE_COUNTY_DOWNLOAD: "0"
 
 jobs:
   deterministic:
     runs-on: ubuntu-latest
+    env:
+      CARTOPY_DATA_DIR: /tmp/cartopy
+      SNSQ_MAP_DATA_DIR: ${{ github.workspace }}/assets/maps
     outputs:
       run_date: ${{ steps.cycle.outputs.run_date }}
       run_cycle: ${{ steps.cycle.outputs.run_cycle }}
@@ -59,7 +60,7 @@ jobs:
         id: cartopy-cache
         uses: actions/cache@v4
         with:
-          path: ${{ runner.cache }}/cartopy
+          path: /tmp/cartopy
           key: cartopy-ne-${{ runner.os }}-v1
           restore-keys: |
             cartopy-ne-${{ runner.os }}-
@@ -107,6 +108,9 @@ jobs:
   refs-ensemble:
     needs: deterministic
     runs-on: ubuntu-latest
+    env:
+      CARTOPY_DATA_DIR: /tmp/cartopy
+      SNSQ_MAP_DATA_DIR: ${{ github.workspace }}/assets/maps
     strategy:
       fail-fast: false
       matrix:
@@ -129,7 +133,7 @@ jobs:
       - name: Cache Cartopy Natural Earth data
         uses: actions/cache@v4
         with:
-          path: ${{ runner.cache }}/cartopy
+          path: /tmp/cartopy
           key: cartopy-ne-${{ runner.os }}-v1
           restore-keys: |
             cartopy-ne-${{ runner.os }}-
@@ -155,6 +159,9 @@ jobs:
     needs: deterministic
     if: ${{ needs.deterministic.outputs.is_00z == 'true' }}
     runs-on: ubuntu-latest
+    env:
+      CARTOPY_DATA_DIR: /tmp/cartopy
+      SNSQ_MAP_DATA_DIR: ${{ github.workspace }}/assets/maps
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -173,7 +180,7 @@ jobs:
       - name: Cache Cartopy Natural Earth data
         uses: actions/cache@v4
         with:
-          path: ${{ runner.cache }}/cartopy
+          path: /tmp/cartopy
           key: cartopy-ne-${{ runner.os }}-v1
           restore-keys: |
             cartopy-ne-${{ runner.os }}-
