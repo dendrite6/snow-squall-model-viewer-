@@ -307,9 +307,10 @@
       <div class="card">
         <h2>Snow Squall Parameter (SNSQ)</h2>
         <p>
-          Combines 0–2 km mean relative humidity (RH &gt; 60% threshold), 0–2 km potential instability
-          (&Delta;&theta;<sub>e</sub> = &theta;<sub>e,800</sub> &minus; &theta;<sub>e,sfc</sub>), and 0–2 km mean wind speed,
-          filtered for surface temperature &le; 1.5&deg;C (masked above 1.5&deg;C). MSLP (hPa) contours appear on hourly deterministic maps.
+          Combines 0–2 km mean relative humidity (RH &ge; 60% threshold), 0–2 km potential instability
+          (&Delta;&theta;<sub>e</sub> = &theta;<sub>e,upper</sub> &minus; &theta;<sub>e,sfc</sub>), and 0–2 km mean wind speed,
+          filtered for 2 m wet-bulb temperature &le; 1&deg;C and surface temperature &le; 1.5&deg;C.
+          MSLP (hPa) contours appear on hourly deterministic maps.
         </p>
       </div>
       <div class="card">
