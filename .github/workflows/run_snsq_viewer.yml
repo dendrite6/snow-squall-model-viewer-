@@ -13,11 +13,6 @@ on:
         description: "Optional cycle override (00, 06, 12, 18)"
         required: false
         type: string
-      ensemble_chunks:
-        description: "Comma-separated matrix chunk indices for refs-ensemble"
-        required: false
-        default: "0,1,2,3"
-        type: string
 
 permissions:
   contents: write
@@ -42,8 +37,39 @@ jobs:
       run_cycle: ${{ steps.cycle.outputs.run_cycle }}
       is_00z: ${{ steps.cycle.outputs.is_00z }}
     steps:
-      - name: Checkout repository
+      - name: Checkout repository (resilient)
+        id: checkout_step
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: true
+        continue-on-error: true
+
+      - name: Fallback checkout over HTTP/1.1
+        if: steps.checkout_step.outcome == 'failure'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf .git
+          git init -b main
+          git config http.version HTTP/1.1
+          git config http.postBuffer 524288000
+          git config core.compression 0
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          for attempt in 1 2 3 4; do
+            echo "Fallback git fetch attempt $attempt..."
+            if git fetch --no-tags --prune --depth=1 origin "${{ github.sha }}"; then
+              git checkout --detach FETCH_HEAD
+              break
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              exit 1
+            fi
+            sleep $((attempt * 5))
+          done
+
+      - name: Verify checked-out commit
+        run: git rev-parse --short HEAD
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -116,8 +142,36 @@ jobs:
       matrix:
         chunk: [0, 1, 2, 3]
     steps:
-      - name: Checkout repository
+      - name: Checkout repository (resilient)
+        id: checkout_step
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: true
+        continue-on-error: true
+
+      - name: Fallback checkout over HTTP/1.1
+        if: steps.checkout_step.outcome == 'failure'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf .git
+          git init -b main
+          git config http.version HTTP/1.1
+          git config http.postBuffer 524288000
+          git config core.compression 0
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          for attempt in 1 2 3 4; do
+            echo "Fallback git fetch attempt $attempt..."
+            if git fetch --no-tags --prune --depth=1 origin "${{ github.sha }}"; then
+              git checkout --detach FETCH_HEAD
+              break
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              exit 1
+            fi
+            sleep $((attempt * 5))
+          done
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -163,8 +217,36 @@ jobs:
       CARTOPY_DATA_DIR: /tmp/cartopy
       SNSQ_MAP_DATA_DIR: ${{ github.workspace }}/assets/maps
     steps:
-      - name: Checkout repository
+      - name: Checkout repository (resilient)
+        id: checkout_step
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: true
+        continue-on-error: true
+
+      - name: Fallback checkout over HTTP/1.1
+        if: steps.checkout_step.outcome == 'failure'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf .git
+          git init -b main
+          git config http.version HTTP/1.1
+          git config http.postBuffer 524288000
+          git config core.compression 0
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          for attempt in 1 2 3 4; do
+            echo "Fallback git fetch attempt $attempt..."
+            if git fetch --no-tags --prune --depth=1 origin "${{ github.sha }}"; then
+              git checkout --detach FETCH_HEAD
+              break
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              exit 1
+            fi
+            sleep $((attempt * 5))
+          done
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -206,8 +288,42 @@ jobs:
     if: ${{ always() && needs.deterministic.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout repository (resilient)
+        id: checkout_step
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: true
+        continue-on-error: true
+
+      - name: Fallback checkout over HTTP/1.1
+        if: steps.checkout_step.outcome == 'failure'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf .git
+          git init -b main
+          git config http.version HTTP/1.1
+          git config http.postBuffer 524288000
+          git config core.compression 0
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          for attempt in 1 2 3 4; do
+            echo "Fallback git fetch attempt $attempt..."
+            if git fetch --no-tags --prune --depth=1 origin "${{ github.sha }}"; then
+              git checkout --detach FETCH_HEAD
+              break
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              exit 1
+            fi
+            sleep $((attempt * 5))
+          done
+
+      - name: Configure Git HTTP/1.1 for large map commits
+        run: |
+          git config http.version HTTP/1.1
+          git config http.postBuffer 524288000
+          git config core.compression 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -243,5 +359,6 @@ jobs:
             echo "No changes to docs/maps to publish."
           else
             git commit -m "Update snow squall maps (${{ needs.deterministic.outputs.run_date }} ${{ needs.deterministic.outputs.run_cycle }}Z)"
-            git push
+            git pull --rebase --autostash origin main || true
+            git push origin HEAD:main
           fi
