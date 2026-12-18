@@ -71,12 +71,6 @@ def compute_snsq_from_components(
     p_upper_hpa: float = 800.0,
     tw_2m_c: np.ndarray | None = None,
 ) -> dict[str, np.ndarray]:
-    """
-    Compute SNSQ using:
-      ((RH_0_2km - 60) / 15) * ((4 - delta_theta_e) / 4) * (U_0_2km / 9)
-    where delta_theta_e = theta_e_upper - theta_e_sfc (negative = potential instability),
-    and mask out RH_0_2km < 60% and 2m wet-bulb temperature > 1.0 deg C.
-    """
     t_2m_2d = _as_2d(t_2m)
     shape = t_2m_2d.shape
 
@@ -231,7 +225,7 @@ def compute_snsq_from_refs_datasets(
         if mslp is None:
             for key in ("mslma", "prmsl", "mslet"):
                 if key in d:
-                    mslp = _as_2d(d["key"].values) if "key" in d else _as_2d(d[key].values)
+                    mslp = _as_2d(d[key].values)
                     break
         if tw_2m_c is None:
             for key in ("wb", "wbt", "wetb"):
