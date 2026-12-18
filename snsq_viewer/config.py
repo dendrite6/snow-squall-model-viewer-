@@ -11,7 +11,7 @@ COMPOSITE_WINDOWS = {
 ENSEMBLE_STEP_OFFSETS_HOURS = [0, 12, 24, 36]
 ENSEMBLE_WINDOW_HOURS = 24
 
-# Exceedance thresholds for REFS ensemble 24-hr probabilities
+# Exceedance thresholds for REFS / 7-member ensemble 24-hr probabilities
 PROB_THRESHOLDS = [0.5, 1.0, 2.0, 3.0, 5.0]
 
 # Filtering thresholds for Snow Squall Parameter (SNSQ)
@@ -19,35 +19,75 @@ SNSQ_RH_MIN_PCT = 60.0
 SNSQ_WET_BULB_MAX_C = 1.0
 SNSQ_TEMP_MAX_C = 1.5
 
-# SNSQ color palette and thresholds (preserved)
+# SNSQ discrete bounds & colors
+SNSQ_BOUNDS = [0.0, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 7.0, 10.0]
 SNSQ_COLORS = [
     "#FFFFFF",
-    "#2A4D88",
-    "#508EFA",
-    "#5BAFEB",
-    "#79EAED",
-    "#8469C9",
-    "#8534E8",
-    "#7C1788",
-    "#E533F9",
-    "#F0B2B9",
+    "#E0F3F8",
+    "#ABD9E9",
+    "#74ADD1",
+    "#4575B4",
+    "#FEE090",
+    "#FDAE61",
+    "#F46D43",
+    "#D73027",
+    "#A50026",
 ]
-SNSQ_BOUNDS = [0.0, 0.1, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 10.0]
 
+# Probability color palette and thresholds (10% steps):
+# 0-50%: light -> dark blue; 50-90%: purples; 90-100%: pink
+PROB_BOUNDS = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
 PROB_COLORS = [
     "#FFFFFF",
-    "#C6DBEF",
-    "#6BAED6",
-    "#2171B5",
+    "#DCEAF7",
+    "#9ECAE1",
+    "#4292C6",
     "#08519C",
-    "#311068",
+    "#BCBDDC",
+    "#9E9AC8",
+    "#756BB1",
+    "#54278F",
+    "#F472B6",
 ]
-PROB_BOUNDS = [0.0, 0.2, 0.4, 0.6, 0.8, 0.9, 1.0]
+
+# Snow Squall Outlook (00Z-only, Day 1 & Day 2 12Z-12Z windows)
+OUTLOOK_INIT_HOUR = 0
+OUTLOOK_WINDOWS = [
+    ("day1", 12, 36, "Day 1 Outlook (12Z-12Z)"),
+    ("day2", 36, 60, "Day 2 Outlook (12Z-12Z)"),
+]
+OUTLOOK_CLIM_DIR = "data/squall_warnings_shp"
+OUTLOOK_CLIM_WEIGHT = 0.20
+OUTLOOK_SMOOTH_SIGMA = 2.5
+OUTLOOK_COLORS = [
+    "#FFFFFF",  # 0: None / below threshold
+    "#FDBA74",  # 1: Snow Squalls Possible (light orange)
+    "#C2410C",  # 2: Snow Squalls Likely (darker orange)
+]
+OUTLOOK_BOUNDS = [-0.5, 0.5, 1.5, 2.5]
 
 # Domain extent (lon_min, lon_max, lat_min, lat_max)
 MAP_EXTENT = [-122.0, -66.0, 34.0, 49.0]
 
-# Deterministic synoptic model definitions (GFS omitted; HRRR out to 48h, RRFS out to 84h)
+# Curated reference cities for haloed labels (lon, lat)
+CONUS_CITIES = {
+    "Buffalo": (-78.8784, 42.8864),
+    "Cleveland": (-81.6944, 41.4993),
+    "Detroit": (-83.0458, 42.3314),
+    "Pittsburgh": (-79.9959, 40.4406),
+    "Toronto": (-79.3832, 43.6532),
+    "Montreal": (-73.5673, 45.5017),
+    "Albany": (-73.7562, 42.6526),
+    "Boston": (-71.0589, 42.3601),
+    "New York": (-74.0060, 40.7128),
+    "Syracuse": (-76.1474, 43.0481),
+    "Erie": (-80.0851, 42.1292),
+    "Chicago": (-87.6298, 41.8781),
+    "Minneapolis": (-93.2650, 44.9778),
+    "Denver": (-104.9903, 39.7392),
+}
+
+# Deterministic synoptic model definitions
 DETERMINISTIC_MODELS = {
     "hrrr": {
         "label": "HRRR",
