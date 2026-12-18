@@ -4,7 +4,6 @@ import gc
 import glob
 import json
 import os
-import matplotlib.pyplot as plt
 
 from snsq_viewer.config import (
     ENSEMBLE_STEP_OFFSETS_HOURS,
@@ -12,9 +11,6 @@ from snsq_viewer.config import (
     REFS_MEMBERS,
     latest_synoptic_dt,
 )
-from snsq_viewer.ensemble import build_refs_24hr_ensemble_windows, clear_ensemble_caches
-from snsq_viewer.models import run_deterministic_model
-from snsq_viewer.plotting import generate_deterministic_plots, generate_refs_ensemble_plots
 
 
 def parse_args():
@@ -75,17 +71,24 @@ def _collect_pngs(base_dir: str, docs_root: str = "docs") -> list[str]:
     return found
 
 
+def _load_json_safe(path: str) -> dict | None:
+    if not os.path.isfile(path) or os.path.getsize(path) == 0:
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as fp:
+            data = json.load(fp)
+        return data if isinstance(data, dict) else None
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"[WARN] Skipping unreadable manifest {path}: {exc}", flush=True)
+        return None
+
+
 def _write_manifest(manifest_path: str, ref_dt: datetime, generated_files: list[str], offsets: list[int]):
     os.makedirs(os.path.dirname(manifest_path) or ".", exist_ok=True)
     existing_maps: list[str] = []
-    if os.path.isfile(manifest_path):
-        try:
-            with open(manifest_path, "r", encoding="utf-8") as fp:
-                prev = json.load(fp)
-                if isinstance(prev.get("maps"), list):
-                    existing_maps = prev["maps"]
-        except Exception:
-            existing_maps = []
+    prev = _load_json_safe(manifest_path)
+    if prev and isinstance(prev.get("maps"), list):
+        existing_maps = [m for m in prev["maps"] if isinstance(m, str)]
 
     manifest = {
         "updated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
@@ -109,16 +112,29 @@ def _merge_manifests(sources_spec: str, out_path: str):
     merged_maps = set()
     ref_utc = ""
     offsets = list(ENSEMBLE_STEP_OFFSETS_HOURS)
+    loaded_count = 0
+
     for p in sorted(set(paths)):
-        if not os.path.isfile(p):
+        if os.path.abspath(p) == os.path.abspath(out_path):
             continue
-        with open(p, "r", encoding="utf-8") as fp:
-            data = json.load(fp)
-        merged_maps.update(data.get("maps", []))
+        data = _load_json_safe(p)
+        if data is None:
+            continue
+        loaded_count += 1
+        maps = data.get("maps")
+        if isinstance(maps, list):
+            merged_maps.update(m for m in maps if isinstance(m, str))
         if data.get("synoptic_reference_utc"):
-            ref_utc = data["synoptic_reference_utc"]
+            ref_utc = str(data["synoptic_reference_utc"])
         if isinstance(data.get("ensemble_24hr_step_offsets_hours"), list):
             offsets = sorted(set(offsets) | set(data["ensemble_24hr_step_offsets_hours"]))
+
+    # Preserve existing manifest entries if no partial manifests were readable
+    if loaded_count == 0:
+        existing = _load_json_safe(out_path)
+        if existing and isinstance(existing.get("maps"), list):
+            merged_maps.update(m for m in existing["maps"] if isinstance(m, str))
+            ref_utc = str(existing.get("synoptic_reference_utc", ""))
 
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
     out_doc = {
@@ -129,7 +145,7 @@ def _merge_manifests(sources_spec: str, out_path: str):
     }
     with open(out_path, "w", encoding="utf-8") as fp:
         json.dump(out_doc, fp, indent=2)
-    print(f"Merged {len(merged_maps)} maps into {out_path}.", flush=True)
+    print(f"Merged {loaded_count} manifests ({len(merged_maps)} maps) into {out_path}.", flush=True)
 
 
 def main():
@@ -137,6 +153,11 @@ def main():
     if args.merge_manifests.strip():
         _merge_manifests(args.merge_manifests, args.manifest_path)
         return
+
+    import matplotlib.pyplot as plt
+    from snsq_viewer.ensemble import build_refs_24hr_ensemble_windows, clear_ensemble_caches
+    from snsq_viewer.models import run_deterministic_model
+    from snsq_viewer.plotting import generate_deterministic_plots, generate_refs_ensemble_plots
 
     if args.init_time.strip():
         explicit_dt = datetime.strptime(args.init_time.strip(), "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
