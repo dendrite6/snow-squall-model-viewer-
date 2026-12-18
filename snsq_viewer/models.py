@@ -122,7 +122,6 @@ def _forecast_hours_for_model(model_key: str) -> list[int]:
     cfg = DETERMINISTIC_MODELS[model_key]
     max_fxx = int(cfg.get("max_fxx", 48))
     if model_key == "rrfs":
-        # 3-hourly cadence for RRFS deterministic keeps runtime and memory bounded
         hours = list(range(0, max_fxx + 1, 3))
         if max_fxx not in hours:
             hours.append(max_fxx)
