@@ -114,7 +114,11 @@ def plot_snsq_grid(
         aspect=42,
         ticks=SNSQ_BOUNDS[:-1],
     )
-    cbar.set_label("Snow Squall Parameter (unitless; 0-2 km RH < 60% masked)", fontsize=9.5, weight="bold")
+    cbar.set_label(
+        "Snow Squall Parameter (unitless; RH < 60% & Tw > 1°C masked)",
+        fontsize=9.5,
+        weight="bold",
+    )
     cbar.ax.tick_params(labelsize=8)
 
     ax.set_title(f"{title}\n{subtitle}", fontsize=11.5, fontweight="bold", pad=10)
@@ -146,7 +150,11 @@ def generate_deterministic_plots(run_data: dict, out_root: str = "docs/maps"):
     for fxx in sorted_fxx:
         step_diag = steps[fxx]
         vtime = init_dt + timedelta(hours=fxx)
-        masked_snsq = np.ma.masked_where(step_diag["rh_0_2km"] < 60.0, step_diag["snsq"])
+        masked_snsq = (
+            step_diag["snsq_masked"]
+            if "snsq_masked" in step_diag
+            else np.ma.masked_where(step_diag["rh_0_2km"] < 60.0, step_diag["snsq"])
+        )
         plot_snsq_grid(
             lons,
             lats,
@@ -167,7 +175,14 @@ def generate_deterministic_plots(run_data: dict, out_root: str = "docs/maps"):
             if not window_keys:
                 continue
             window_snsq = [steps[k]["snsq"] for k in window_keys]
-            window_mask = np.logical_and.reduce([steps[k]["rh_0_2km"] < 60.0 for k in window_keys])
+            window_mask = np.logical_and.reduce(
+                [
+                    np.ma.getmaskarray(steps[k]["snsq_masked"])
+                    if "snsq_masked" in steps[k]
+                    else (steps[k]["rh_0_2km"] < 60.0)
+                    for k in window_keys
+                ]
+            )
             comp_max = np.ma.masked_where(
                 window_mask, np.nanmax(np.stack(window_snsq, axis=0), axis=0)
             )
@@ -186,7 +201,14 @@ def generate_deterministic_plots(run_data: dict, out_root: str = "docs/maps"):
 
     # 3. Full-runtime max composite across all processed forecast hours
     all_snsq = np.stack([steps[k]["snsq"] for k in sorted_fxx], axis=0)
-    all_mask = np.logical_and.reduce([steps[k]["rh_0_2km"] < 60.0 for k in sorted_fxx])
+    all_mask = np.logical_and.reduce(
+        [
+            np.ma.getmaskarray(steps[k]["snsq_masked"])
+            if "snsq_masked" in steps[k]
+            else (steps[k]["rh_0_2km"] < 60.0)
+            for k in sorted_fxx
+        ]
+    )
     full_max = np.ma.masked_where(all_mask, np.nanmax(all_snsq, axis=0))
     last_fxx = sorted_fxx[-1]
     v_end_full = init_dt + timedelta(hours=last_fxx)
