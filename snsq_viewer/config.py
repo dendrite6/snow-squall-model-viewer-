@@ -14,7 +14,12 @@ ENSEMBLE_WINDOW_HOURS = 24
 # Exceedance thresholds for REFS ensemble 24-hr probabilities
 PROB_THRESHOLDS = [0.5, 1.0, 2.0, 3.0, 5.0]
 
-# SNSQ color palette and thresholds
+# Filtering thresholds for Snow Squall Parameter (SNSQ)
+SNSQ_RH_MIN_PCT = 60.0
+SNSQ_WET_BULB_MAX_C = 1.0
+SNSQ_TEMP_MAX_C = 1.5
+
+# SNSQ color palette and thresholds (preserved)
 SNSQ_COLORS = [
     "#FFFFFF",
     "#2A4D88",
@@ -64,6 +69,7 @@ DETERMINISTIC_MODELS = {
 
 # REFS ensemble configuration: current synoptic cycle only (time lagging disabled)
 REFS_MEMBERS = ["M01", "M02", "M03", "M04", "M05"]
+REFS_MEMBER_PRODUCTS = ["prslevnomads", "2dfldnomads"]
 LAG_OFFSETS_HOURS = [0]
 
 
