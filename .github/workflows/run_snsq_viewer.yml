@@ -174,31 +174,36 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: _artifacts
-          merge-multiple: true
+          merge-multiple: false
 
-      - name: Restore Maps & Manifests into docs/
+      - name: Restore Maps & Stage Partial Manifests
         run: |
-          mkdir -p docs/maps
-          if [ -d "_artifacts/hrrr" ]; then cp -r _artifacts/hrrr docs/maps/; fi
-          if [ -d "_artifacts/rrfs" ]; then cp -r _artifacts/rrfs docs/maps/; fi
-          if [ -d "_artifacts/refs_ensemble" ]; then cp -r _artifacts/refs_ensemble docs/maps/; fi
-          if [ -d "_artifacts/docs/maps/hrrr" ]; then cp -r _artifacts/docs/maps/hrrr docs/maps/; fi
-          if [ -d "_artifacts/docs/maps/rrfs" ]; then cp -r _artifacts/docs/maps/rrfs docs/maps/; fi
-          if [ -d "_artifacts/docs/maps/refs_ensemble" ]; then cp -r _artifacts/docs/maps/refs_ensemble docs/maps/; fi
-          cp -f _artifacts/manifest_*.json docs/ 2>/dev/null || true
-          cp -f _artifacts/docs/manifest_*.json docs/ 2>/dev/null || true
+          mkdir -p docs/maps _merge_inputs
+          for art_dir in _artifacts/*; do
+            [ -d "$art_dir" ] || continue
+            for m in hrrr rrfs refs_ensemble; do
+              if [ -d "$art_dir/$m" ]; then
+                cp -r "$art_dir/$m" docs/maps/
+              elif [ -d "$art_dir/docs/maps/$m" ]; then
+                cp -r "$art_dir/docs/maps/$m" docs/maps/
+              fi
+            done
+            find "$art_dir" -maxdepth 3 -name 'manifest_*.json' -exec cp -f {} _merge_inputs/ \;
+          done
 
       - name: Merge Manifests
         run: |
           python -u update_viewer.py \
-            --merge-manifests "docs/manifest_*.json" \
+            --merge-manifests "_merge_inputs/manifest_*.json" \
             --manifest-path docs/manifest.json
-          rm -f docs/manifest_det.json docs/manifest_win_*.json
 
       - name: Commit and Push Updated Viewer Assets
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/maps docs/index.html docs/manifest.json
-          git diff --staged --quiet || git commit -m "Update Snow Squall Model Viewer maps [$(date -u +'%Y-%m-%d %H:%M UTC')]"
-          git push
+          if ! git diff --staged --quiet; then
+            git commit -m "Update Snow Squall Model Viewer maps [$(date -u +'%Y-%m-%d %H:%M UTC')]"
+            git pull --rebase --autostash origin "$(git rev-parse --abbrev-ref HEAD)"
+            git push
+          fi
