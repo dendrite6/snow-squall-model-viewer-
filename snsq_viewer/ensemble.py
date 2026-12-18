@@ -1,4 +1,6 @@
+from collections import OrderedDict
 from datetime import datetime, timedelta
+import gc
 from herbie import Herbie
 import numpy as np
 
@@ -12,7 +14,15 @@ from .config import (
 )
 
 _GRID_CACHE: dict[tuple, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None] = {}
-_NN_INDEX_CACHE: dict[tuple, np.ndarray] = {}
+_NN_INDEX_CACHE: OrderedDict[tuple, np.ndarray] = OrderedDict()
+_NN_CACHE_MAX_ENTRIES = 64
+
+
+def clear_ensemble_caches(clear_nn: bool = False) -> None:
+    _GRID_CACHE.clear()
+    if clear_nn:
+        _NN_INDEX_CACHE.clear()
+    gc.collect()
 
 
 def _sanitize_2d(arr: np.ndarray, fill_val: float = 0.0) -> np.ndarray:
@@ -64,7 +74,9 @@ def _regrid_to_ref(
         float(dst_lon_f[-1]),
     )
     nn_idx = _NN_INDEX_CACHE.get(cache_key)
-    if nn_idx is None:
+    if nn_idx is not None:
+        _NN_INDEX_CACHE.move_to_end(cache_key)
+    else:
         nn_idx = np.empty(dst_lat_f.shape, dtype=np.int64)
         chunk = 2000
         for start in range(0, dst_lat_f.size, chunk):
@@ -74,6 +86,8 @@ def _regrid_to_ref(
             ) ** 2
             nn_idx[start:end] = np.argmin(d2, axis=0)
         _NN_INDEX_CACHE[cache_key] = nn_idx
+        while len(_NN_INDEX_CACHE) > _NN_CACHE_MAX_ENTRIES:
+            _NN_INDEX_CACHE.popitem(last=False)
 
     out = src_arr.ravel()[nn_idx].reshape(dst_lats.shape)
     return _sanitize_2d(out, fill_val=fill_val)
@@ -105,6 +119,7 @@ def _try_refs_member_grid_cached(
         return _GRID_CACHE[cache_key]
 
     date_str = init_dt.strftime("%Y-%m-%d %H:00")
+    H_prs = H_2d = prs_ds = d2_ds = None
     try:
         H_prs = Herbie(
             date_str,
@@ -154,6 +169,8 @@ def _try_refs_member_grid_cached(
     except Exception:
         _GRID_CACHE[cache_key] = None
         return None
+    finally:
+        del prs_ds, d2_ds, H_prs, H_2d
 
 
 def _det_window_max(
@@ -173,7 +190,11 @@ def _det_window_max(
         vtime = run["init_dt"] + timedelta(hours=fxx)
         if win_start <= vtime < win_end:
             grid = _sanitize_2d(diag["snsq"], fill_val=0.0)
-            valid = ~np.ma.getmaskarray(diag["snsq_masked"]) if "snsq_masked" in diag else np.ones(grid.shape, dtype=bool)
+            valid = (
+                ~np.ma.getmaskarray(diag["snsq_masked"])
+                if "snsq_masked" in diag
+                else np.ones(grid.shape, dtype=bool)
+            )
             window_grids.append(grid)
             window_valid.append(np.asarray(valid, dtype=bool))
 
@@ -195,12 +216,14 @@ def build_refs_24hr_ensemble_windows(
     det_runs: dict[str, dict],
     step_offsets_hours: list[int] = ENSEMBLE_STEP_OFFSETS_HOURS,
     window_hours: int = ENSEMBLE_WINDOW_HOURS,
+    members: list[str] | None = None,
 ) -> list[dict]:
     """
     Build 24-hr ensemble windows (mean, max, exceedance probabilities) stepped every 12 hours
     up to +60h from reference_dt using only the current synoptic cycle (no time lagging).
     """
     current_syn_dt = latest_synoptic_dt(reference_dt)
+    active_members = members if members is not None else REFS_MEMBERS
     windows_out: list[dict] = []
 
     for offset_hr in step_offsets_hours:
@@ -230,7 +253,7 @@ def build_refs_24hr_ensemble_windows(
                     flush=True,
                 )
 
-        for mem in REFS_MEMBERS:
+        for mem in active_members:
             print(
                 f"[INFO] Window +{offset_hr:02d}h..+{offset_hr+window_hours:02d}h: fetching REFS {mem}...",
                 flush=True,
@@ -241,7 +264,7 @@ def build_refs_24hr_ensemble_windows(
             step_valids = []
             mem_lats = mem_lons = None
 
-            for fxx in range(start_fxx, end_fxx + 1):
+            for idx, fxx in enumerate(range(start_fxx, end_fxx + 1), start=1):
                 vtime = current_syn_dt + timedelta(hours=fxx)
                 if not (win_start <= vtime < win_end):
                     continue
@@ -255,6 +278,12 @@ def build_refs_24hr_ensemble_windows(
                     step_grids.append(_regrid_to_ref(glon, glat, gsnsq, mem_lons, mem_lats))
                     step_valids.append(
                         _regrid_to_ref(glon, glat, gvalid.astype(np.float32), mem_lons, mem_lats) > 0.5
+                    )
+                if idx % 6 == 0:
+                    print(
+                        f"[INFO] Window +{offset_hr:02d}h..+{offset_hr+window_hours:02d}h: "
+                        f"REFS {mem} progress f{fxx:02d} ({len(step_grids)} valid so far)",
+                        flush=True,
                     )
 
             if step_grids and mem_lats is not None and mem_lons is not None:
@@ -271,12 +300,15 @@ def build_refs_24hr_ensemble_windows(
                     f"[INFO] Window +{offset_hr:02d}h..+{offset_hr+window_hours:02d}h: REFS {mem} had no steps",
                     flush=True,
                 )
+            del step_grids, step_valids
+            gc.collect()
 
         if not raw_entries or ref_lats is None or ref_lons is None:
             print(
                 f"[WARN] No ensemble members available for +{offset_hr:02d}h..+{offset_hr+window_hours:02d}h",
                 flush=True,
             )
+            clear_ensemble_caches(clear_nn=False)
             continue
 
         aligned = [_regrid_to_ref(glon, glat, g, ref_lons, ref_lats) for glon, glat, g, _ in raw_entries]
@@ -290,7 +322,9 @@ def build_refs_24hr_ensemble_windows(
         ens_mean = np.ma.masked_where(~any_valid_member, np.mean(stacked, axis=0))
         ens_max = np.ma.masked_where(~any_valid_member, np.max(stacked, axis=0))
         probs = {
-            thresh: np.ma.masked_where(~any_valid_member, np.mean((stacked > thresh).astype(np.float32), axis=0))
+            thresh: np.ma.masked_where(
+                ~any_valid_member, np.mean((stacked > thresh).astype(np.float32), axis=0)
+            )
             for thresh in PROB_THRESHOLDS
         }
 
@@ -316,5 +350,8 @@ def build_refs_24hr_ensemble_windows(
                 "valid_end": win_end,
             }
         )
+
+        del raw_entries, aligned, aligned_valid, stacked
+        clear_ensemble_caches(clear_nn=False)
 
     return windows_out
