@@ -18,8 +18,11 @@ permissions:
   contents: write
 
 jobs:
-  generate-maps:
+  deterministic:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      init_time: ${{ steps.resolve_init.outputs.init_time }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -49,18 +52,138 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run Snow Squall Model Viewer Pipeline
+      - name: Resolve Init Time
+        id: resolve_init
         env:
-          SNSQ_INIT_TIME: ${{ github.event.inputs.init_time }}
+          INPUT_INIT_TIME: ${{ github.event.inputs.init_time }}
+        run: |
+          if [ -n "$INPUT_INIT_TIME" ]; then
+            echo "init_time=$INPUT_INIT_TIME" >> "$GITHUB_OUTPUT"
+          else
+            SYN_DT=$(python -u -c "from datetime import datetime, timezone; from snsq_viewer.config import latest_synoptic_dt; dt=latest_synoptic_dt(datetime.now(timezone.utc)); print(f'{dt:%Y-%m-%d %H:%M}')")
+            echo "init_time=$SYN_DT" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run Deterministic Models (HRRR & RRFS)
+        env:
+          SNSQ_INIT_TIME: ${{ steps.resolve_init.outputs.init_time }}
           PYTHONWARNINGS: ignore::FutureWarning,ignore::UserWarning
           OMP_NUM_THREADS: "2"
           OPENBLAS_NUM_THREADS: "2"
         run: |
-          if [ -n "$SNSQ_INIT_TIME" ]; then
-            python -u update_viewer.py --init-time "$SNSQ_INIT_TIME"
-          else
-            python -u update_viewer.py
-          fi
+          python -u update_viewer.py \
+            --stage deterministic \
+            --init-time "$SNSQ_INIT_TIME" \
+            --manifest-path docs/manifest_det.json
+
+      - name: Upload Deterministic Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: snsq-deterministic
+          path: |
+            docs/maps/hrrr
+            docs/maps/rrfs
+            docs/manifest_det.json
+          if-no-files-found: warn
+
+  refs-ensemble:
+    needs: deterministic
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk:
+          - name: win_00_24
+            windows: "0,12"
+          - name: win_36_60
+            windows: "24,36"
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Cache Cartopy Natural Earth Data
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/cartopy
+          key: cartopy-ne-v1-${{ hashFiles('snsq_viewer/plotting.py') }}
+          restore-keys: |
+            cartopy-ne-v1-
+
+      - name: Install System Dependencies for Cartopy & eccodes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libeccodes-dev libgeos-dev libproj-dev proj-bin
+
+      - name: Install Python Packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Build REFS Ensemble Chunk (${{ matrix.chunk.name }})
+        env:
+          SNSQ_INIT_TIME: ${{ needs.deterministic.outputs.init_time }}
+          WINDOWS: ${{ matrix.chunk.windows }}
+          CHUNK_NAME: ${{ matrix.chunk.name }}
+          PYTHONWARNINGS: ignore::FutureWarning,ignore::UserWarning
+          OMP_NUM_THREADS: "2"
+          OPENBLAS_NUM_THREADS: "2"
+        run: |
+          python -u update_viewer.py \
+            --stage ensemble \
+            --init-time "$SNSQ_INIT_TIME" \
+            --windows "$WINDOWS" \
+            --manifest-path "docs/manifest_${CHUNK_NAME}.json"
+
+      - name: Upload Ensemble Chunk Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: snsq-ensemble-${{ matrix.chunk.name }}
+          path: |
+            docs/maps/refs_ensemble
+            docs/manifest_${{ matrix.chunk.name }}.json
+          if-no-files-found: warn
+
+  publish:
+    needs: [deterministic, refs-ensemble]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Download All Map Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: _artifacts
+          merge-multiple: true
+
+      - name: Restore Maps & Manifests into docs/
+        run: |
+          mkdir -p docs/maps
+          if [ -d "_artifacts/hrrr" ]; then cp -r _artifacts/hrrr docs/maps/; fi
+          if [ -d "_artifacts/rrfs" ]; then cp -r _artifacts/rrfs docs/maps/; fi
+          if [ -d "_artifacts/refs_ensemble" ]; then cp -r _artifacts/refs_ensemble docs/maps/; fi
+          cp -f _artifacts/manifest_*.json docs/ 2>/dev/null || true
+
+      - name: Merge Manifests
+        run: |
+          python -u update_viewer.py \
+            --merge-manifests "docs/manifest_*.json" \
+            --manifest-path docs/manifest.json
+          rm -f docs/manifest_det.json docs/manifest_win_*.json
 
       - name: Commit and Push Updated Viewer Assets
         run: |
