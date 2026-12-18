@@ -2,11 +2,11 @@ name: Run Snow Squall Viewer
 
 on:
   schedule:
-    - cron: "0 */6 * * *"
+    - cron: "0 4,10,16,22 * * *"
   workflow_dispatch:
     inputs:
       synoptic_date:
-        description: "Optional YYYY-MM-DD override (defaults to UTC today)"
+        description: "Optional YYYY-MM-DD override (defaults to lagged UTC date)"
         required: false
         type: string
       synoptic_cycle:
@@ -91,26 +91,33 @@ jobs:
           restore-keys: |
             cartopy-ne-${{ runner.os }}-
 
-      - name: Resolve synoptic cycle
+      - name: Resolve synoptic cycle (4h lag)
         id: cycle
         run: |
+          set -euo pipefail
           RUN_DATE="${{ inputs.synoptic_date }}"
           RUN_CYCLE="${{ inputs.synoptic_cycle }}"
+          LAGGED_DATE="$(date -u -d '4 hours ago' +%Y-%m-%d)"
+          LAGGED_HOUR="$(date -u -d '4 hours ago' +%H)"
+
           if [ -z "$RUN_DATE" ]; then
-            RUN_DATE="$(date -u +%Y-%m-%d)"
+            RUN_DATE="$LAGGED_DATE"
           fi
           if [ -z "$RUN_CYCLE" ]; then
-            HOUR="$(date -u +%H)"
-            if [ "$HOUR" -lt 6 ]; then RUN_CYCLE="00"
-            elif [ "$HOUR" -lt 12 ]; then RUN_CYCLE="06"
-            elif [ "$HOUR" -lt 18 ]; then RUN_CYCLE="12"
+            H=$((10#$LAGGED_HOUR))
+            if [ "$H" -lt 6 ]; then RUN_CYCLE="00"
+            elif [ "$H" -lt 12 ]; then RUN_CYCLE="06"
+            elif [ "$H" -lt 18 ]; then RUN_CYCLE="12"
             else RUN_CYCLE="18"
             fi
           fi
+
           IS_00Z="false"
           if [ "$RUN_CYCLE" = "00" ]; then
             IS_00Z="true"
           fi
+
+          echo "Resolved synoptic cycle: ${RUN_DATE} ${RUN_CYCLE}Z (is_00z=${IS_00Z})"
           echo "run_date=$RUN_DATE" >> "$GITHUB_OUTPUT"
           echo "run_cycle=$RUN_CYCLE" >> "$GITHUB_OUTPUT"
           echo "is_00z=$IS_00Z" >> "$GITHUB_OUTPUT"
