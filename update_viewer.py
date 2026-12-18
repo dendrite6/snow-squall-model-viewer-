@@ -29,7 +29,7 @@ def parse_args():
     )
     parser.add_argument(
         "--stage",
-        choices=["all", "deterministic", "ensemble"],
+        choices=["all", "deterministic", "ensemble", "outlook"],
         default="all",
         help="Pipeline stage to execute.",
     )
@@ -44,6 +44,23 @@ def parse_args():
         type=str,
         default="",
         help="Comma-separated REFS members override (e.g. 'M01,M02,M03').",
+    )
+    parser.add_argument(
+        "--include-deterministic",
+        action="store_true",
+        default=True,
+        help="Include HRRR and RRFS in the ensemble (7-member blend).",
+    )
+    parser.add_argument(
+        "--no-deterministic",
+        dest="include_deterministic",
+        action="store_false",
+        help="Exclude HRRR and RRFS from the ensemble.",
+    )
+    parser.add_argument(
+        "--force-outlook",
+        action="store_true",
+        help="Run outlook generation even when init hour is not 00Z.",
     )
     parser.add_argument(
         "--manifest-path",
@@ -129,7 +146,6 @@ def _merge_manifests(sources_spec: str, out_path: str):
         if isinstance(data.get("ensemble_24hr_step_offsets_hours"), list):
             offsets = sorted(set(offsets) | set(data["ensemble_24hr_step_offsets_hours"]))
 
-    # Preserve existing manifest entries if no partial manifests were readable
     if loaded_count == 0:
         existing = _load_json_safe(out_path)
         if existing and isinstance(existing.get("maps"), list):
@@ -157,7 +173,12 @@ def main():
     import matplotlib.pyplot as plt
     from snsq_viewer.ensemble import build_refs_24hr_ensemble_windows, clear_ensemble_caches
     from snsq_viewer.models import run_deterministic_model
-    from snsq_viewer.plotting import generate_deterministic_plots, generate_refs_ensemble_plots
+    from snsq_viewer.outlook import build_snow_squall_outlooks
+    from snsq_viewer.plotting import (
+        generate_deterministic_plots,
+        generate_refs_ensemble_plots,
+        generate_snow_squall_outlook_plots,
+    )
 
     if args.init_time.strip():
         explicit_dt = datetime.strptime(args.init_time.strip(), "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
@@ -200,13 +221,18 @@ def main():
             gc.collect()
 
     if args.stage in ("all", "ensemble"):
-        print(f"Building 24-hr ensemble windows {offsets} (members={members})...", flush=True)
+        print(
+            f"Building 24-hr ensemble windows {offsets} (members={members}, "
+            f"include_deterministic={args.include_deterministic})...",
+            flush=True,
+        )
         ens_windows = build_refs_24hr_ensemble_windows(
             reference_dt=ref_dt,
             det_runs=det_runs,
             step_offsets_hours=offsets,
             window_hours=ENSEMBLE_WINDOW_HOURS,
             members=members,
+            include_deterministic=args.include_deterministic,
         )
         for ens_win in ens_windows:
             generate_refs_ensemble_plots(ens_win, out_root=args.out_dir)
@@ -217,6 +243,22 @@ def main():
             plt.close("all")
             gc.collect()
         clear_ensemble_caches(clear_nn=True)
+
+    if args.stage in ("all", "outlook"):
+        outlooks = build_snow_squall_outlooks(
+            init_dt=ref_dt,
+            det_runs=det_runs,
+            members=members,
+            include_deterministic=args.include_deterministic,
+            force_hour=args.force_outlook,
+        )
+        for olk in outlooks:
+            generate_snow_squall_outlook_plots(olk, out_root=args.out_dir)
+            o_dir = os.path.join(args.out_dir, "outlook", ref_dt.strftime("%Y%m%d_%HZ"))
+            generated_files.extend(_collect_pngs(o_dir))
+            _write_manifest(args.manifest_path, ref_dt, generated_files, offsets)
+            plt.close("all")
+            gc.collect()
 
     _write_manifest(args.manifest_path, ref_dt, generated_files, offsets)
     print(f"Stage {args.stage} complete ({len(set(generated_files))} maps).", flush=True)
