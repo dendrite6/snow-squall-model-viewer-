@@ -163,6 +163,12 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install Python Packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
 
       - name: Download All Map Artifacts
         uses: actions/download-artifact@v4
@@ -176,7 +182,11 @@ jobs:
           if [ -d "_artifacts/hrrr" ]; then cp -r _artifacts/hrrr docs/maps/; fi
           if [ -d "_artifacts/rrfs" ]; then cp -r _artifacts/rrfs docs/maps/; fi
           if [ -d "_artifacts/refs_ensemble" ]; then cp -r _artifacts/refs_ensemble docs/maps/; fi
+          if [ -d "_artifacts/docs/maps/hrrr" ]; then cp -r _artifacts/docs/maps/hrrr docs/maps/; fi
+          if [ -d "_artifacts/docs/maps/rrfs" ]; then cp -r _artifacts/docs/maps/rrfs docs/maps/; fi
+          if [ -d "_artifacts/docs/maps/refs_ensemble" ]; then cp -r _artifacts/docs/maps/refs_ensemble docs/maps/; fi
           cp -f _artifacts/manifest_*.json docs/ 2>/dev/null || true
+          cp -f _artifacts/docs/manifest_*.json docs/ 2>/dev/null || true
 
       - name: Merge Manifests
         run: |
