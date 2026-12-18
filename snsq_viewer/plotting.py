@@ -2,14 +2,19 @@ from datetime import datetime, timedelta
 import os
 import cartopy.crs as ccrs
 import cartopy.feature as cfeature
+import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
 from matplotlib.colors import BoundaryNorm, ListedColormap
+from matplotlib.patches import Patch
 import numpy as np
 from scipy.ndimage import gaussian_filter
 
 from .config import (
     COMPOSITE_WINDOWS,
+    CONUS_CITIES,
     MAP_EXTENT,
+    OUTLOOK_BOUNDS,
+    OUTLOOK_COLORS,
     PROB_BOUNDS,
     PROB_COLORS,
     PROB_THRESHOLDS,
@@ -23,6 +28,74 @@ SNSQ_NORM = BoundaryNorm(SNSQ_BOUNDS, SNSQ_CMAP.N)
 PROB_CMAP = ListedColormap(PROB_COLORS)
 PROB_NORM = BoundaryNorm(PROB_BOUNDS, PROB_CMAP.N)
 
+OUTLOOK_CMAP = ListedColormap(OUTLOOK_COLORS)
+OUTLOOK_NORM = BoundaryNorm(OUTLOOK_BOUNDS, OUTLOOK_CMAP.N)
+
+MAP_FILL_ALPHA = 0.58
+
+
+def _add_counties_feature(ax):
+    for scale in ("10m", "50m"):
+        for name in ("admin_2_counties_lakes", "admin_2_counties"):
+            try:
+                counties = cfeature.NaturalEarthFeature(
+                    category="cultural",
+                    name=name,
+                    scale=scale,
+                    facecolor="none",
+                )
+                ax.add_feature(counties, linewidth=0.35, edgecolor="#64748b", alpha=0.45, zorder=3)
+                return
+            except Exception:
+                continue
+
+
+def _add_roads_feature(ax):
+    roads = getattr(cfeature, "ROADS", None)
+    if roads is not None:
+        ax.add_feature(roads, linewidth=0.55, edgecolor="#334155", alpha=0.65, zorder=4)
+        return
+    try:
+        highway = cfeature.NaturalEarthFeature(
+            category="cultural",
+            name="roads",
+            scale="50m",
+            facecolor="none",
+        )
+        ax.add_feature(highway, linewidth=0.55, edgecolor="#334155", alpha=0.65, zorder=4)
+    except Exception:
+        pass
+
+
+def _add_city_labels(ax):
+    lon_min, lon_max, lat_min, lat_max = MAP_EXTENT
+    halo = [pe.withStroke(linewidth=2.5, foreground="white")]
+    for city, (lon, lat) in CONUS_CITIES.items():
+        if not (lon_min <= lon <= lon_max and lat_min <= lat <= lat_max):
+            continue
+        ax.plot(
+            lon,
+            lat,
+            marker="o",
+            markersize=3.0,
+            color="#0f172a",
+            markeredgecolor="white",
+            markeredgewidth=0.6,
+            transform=ccrs.PlateCarree(),
+            zorder=7,
+        )
+        ax.text(
+            lon + 0.14,
+            lat + 0.08,
+            city,
+            fontsize=7.5,
+            fontweight="bold",
+            color="#0f172a",
+            path_effects=halo,
+            transform=ccrs.PlateCarree(),
+            zorder=8,
+        )
+
 
 def _base_map_axes(figsize=(12, 8), dpi=120):
     fig = plt.figure(figsize=figsize, dpi=dpi)
@@ -32,14 +105,13 @@ def _base_map_axes(figsize=(12, 8), dpi=120):
     ax.add_feature(cfeature.LAND, edgecolor="none", facecolor="#f5f5f5", zorder=1)
     ax.add_feature(cfeature.OCEAN, edgecolor="none", facecolor="#d9f0f2", zorder=1)
 
-    ax.add_feature(cfeature.STATES, linewidth=0.55, edgecolor="#444444", zorder=4)
-    ax.add_feature(cfeature.COASTLINE, linewidth=0.85, edgecolor="#111111", zorder=5)
-    ax.add_feature(cfeature.BORDERS, linewidth=0.85, edgecolor="#111111", zorder=5)
+    ax.add_feature(cfeature.STATES, linewidth=0.75, edgecolor="#1e293b", zorder=5)
+    ax.add_feature(cfeature.COASTLINE, linewidth=0.90, edgecolor="#0f172a", zorder=6)
+    ax.add_feature(cfeature.BORDERS, linewidth=0.90, edgecolor="#0f172a", zorder=6)
     return fig, ax
 
 
 def _overlay_mslp(ax, lons: np.ndarray, lats: np.ndarray, mslp_hpa: np.ndarray | None):
-    """Overlay mean sea-level pressure (MSLP, hPa) contours on hourly deterministic maps."""
     if mslp_hpa is None:
         return
     clean_mslp = np.nan_to_num(np.asarray(mslp_hpa, dtype=np.float32), nan=1013.25)
@@ -53,8 +125,9 @@ def _overlay_mslp(ax, lons: np.ndarray, lats: np.ndarray, mslp_hpa: np.ndarray |
         levels=np.arange(960.0, 1050.0, 4.0),
         colors="#111111",
         linewidths=1.0,
+        alpha=0.85,
         transform=ccrs.PlateCarree(),
-        zorder=3,
+        zorder=6,
     )
     ax.clabel(cs_p, fmt="%d", fontsize=7.5, inline=True)
 
@@ -86,7 +159,6 @@ def plot_snsq_grid(
 ):
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
     fig, ax = _base_map_axes()
-
     plotted = _sanitize_for_plot(snsq_grid, sigma=sigma)
 
     cs = ax.contourf(
@@ -97,10 +169,14 @@ def plot_snsq_grid(
         cmap=SNSQ_CMAP,
         norm=SNSQ_NORM,
         transform=ccrs.PlateCarree(),
-        alpha=0.85,
+        alpha=MAP_FILL_ALPHA,
         extend="max",
         zorder=2,
     )
+
+    _add_counties_feature(ax)
+    _add_roads_feature(ax)
+    _add_city_labels(ax)
 
     if include_mslp:
         _overlay_mslp(ax, lons, lats, mslp_grid)
@@ -128,10 +204,6 @@ def plot_snsq_grid(
 
 
 def generate_deterministic_plots(run_data: dict, out_root: str = "docs/maps"):
-    """
-    Generate hourly deterministic SNSQ maps (with MSLP contours), 24-hr max composites,
-    and full-runtime max composites for HRRR and RRFS.
-    """
     model_key = run_data["model_key"]
     label = run_data["label"]
     init_dt: datetime = run_data["init_dt"]
@@ -145,7 +217,6 @@ def generate_deterministic_plots(run_data: dict, out_root: str = "docs/maps"):
     model_dir = os.path.join(out_root, model_key, init_dt.strftime("%Y%m%d_%HZ"))
     sorted_fxx = sorted(steps.keys())
 
-    # 1. Hourly deterministic maps with MSLP contours
     hourly_dir = os.path.join(model_dir, "hourly")
     for fxx in sorted_fxx:
         step_diag = steps[fxx]
@@ -166,7 +237,6 @@ def generate_deterministic_plots(run_data: dict, out_root: str = "docs/maps"):
             include_mslp=True,
         )
 
-    # 2. Configured composite windows (24hr) without MSLP
     for win_name, win_hours in COMPOSITE_WINDOWS.items():
         win_dir = os.path.join(model_dir, win_name)
         for start_fxx in range(0, max(sorted_fxx) + 1, win_hours):
@@ -199,7 +269,6 @@ def generate_deterministic_plots(run_data: dict, out_root: str = "docs/maps"):
                 include_mslp=False,
             )
 
-    # 3. Full-runtime max composite across all processed forecast hours
     all_snsq = np.stack([steps[k]["snsq"] for k in sorted_fxx], axis=0)
     all_mask = np.logical_and.reduce(
         [
@@ -226,7 +295,6 @@ def generate_deterministic_plots(run_data: dict, out_root: str = "docs/maps"):
 
 
 def generate_refs_ensemble_plots(ens_data: dict, out_root: str = "docs/maps"):
-    """Plot 24-hr REFS ensemble mean, max, and exceedance probabilities (>0.5, >1, >2, >3, >5)."""
     lats = ens_data["lats"]
     lons = ens_data["lons"]
     init_dt: datetime = ens_data.get("init_dt", ens_data["valid_start"])
@@ -242,7 +310,7 @@ def generate_refs_ensemble_plots(ens_data: dict, out_root: str = "docs/maps"):
 
     window_str = (
         f"Init {init_dt:%Y-%m-%d %H}Z | +{start_hr:02d}h to +{end_hr:02d}h "
-        f"({v_start:%m/%d %H}Z–{v_end:%m/%d %H}Z) | N={n_mem} members"
+        f"({v_start:%m/%d %H}Z-{v_end:%m/%d %H}Z) | N={n_mem} members"
     )
 
     plot_snsq_grid(
@@ -250,7 +318,7 @@ def generate_refs_ensemble_plots(ens_data: dict, out_root: str = "docs/maps"):
         lats,
         ens_data["ens_mean"],
         None,
-        title=f"REFS Ensemble 24-hr Mean SNSQ (+{start_hr:02d}h to +{end_hr:02d}h)",
+        title=f"7-Member Ensemble 24-hr Mean SNSQ (+{start_hr:02d}h to +{end_hr:02d}h)",
         subtitle=window_str,
         out_path=os.path.join(ens_dir, f"refs_24hr_mean_{step_tag}.png"),
         include_mslp=False,
@@ -261,7 +329,7 @@ def generate_refs_ensemble_plots(ens_data: dict, out_root: str = "docs/maps"):
         lats,
         ens_data["ens_max"],
         None,
-        title=f"REFS Ensemble 24-hr Max SNSQ (+{start_hr:02d}h to +{end_hr:02d}h)",
+        title=f"7-Member Ensemble 24-hr Max SNSQ (+{start_hr:02d}h to +{end_hr:02d}h)",
         subtitle=window_str,
         out_path=os.path.join(ens_dir, f"refs_24hr_max_{step_tag}.png"),
         include_mslp=False,
@@ -278,9 +346,12 @@ def generate_refs_ensemble_plots(ens_data: dict, out_root: str = "docs/maps"):
             cmap=PROB_CMAP,
             norm=PROB_NORM,
             transform=ccrs.PlateCarree(),
-            alpha=0.85,
+            alpha=MAP_FILL_ALPHA,
             zorder=2,
         )
+        _add_counties_feature(ax)
+        _add_roads_feature(ax)
+        _add_city_labels(ax)
         cbar = plt.colorbar(
             cs,
             ax=ax,
@@ -293,7 +364,7 @@ def generate_refs_ensemble_plots(ens_data: dict, out_root: str = "docs/maps"):
         cbar.set_label(f"Probability of 24-hr SNSQ > {thresh:.1f}", fontsize=9.5, weight="bold")
         cbar.ax.tick_params(labelsize=8)
         ax.set_title(
-            f"REFS Ensemble 24-hr Probability SNSQ > {thresh:.1f} (+{start_hr:02d}h to +{end_hr:02d}h)\n{window_str}",
+            f"7-Member Ensemble 24-hr Probability SNSQ > {thresh:.1f} (+{start_hr:02d}h to +{end_hr:02d}h)\n{window_str}",
             fontsize=11.5,
             fontweight="bold",
             pad=10,
@@ -302,3 +373,60 @@ def generate_refs_ensemble_plots(ens_data: dict, out_root: str = "docs/maps"):
         tag = f"{thresh:.1f}".replace(".", "p")
         plt.savefig(os.path.join(ens_dir, f"refs_24hr_prob_gt_{tag}_{step_tag}.png"), bbox_inches="tight")
         plt.close(fig)
+
+
+def generate_snow_squall_outlook_plots(outlook: dict, out_root: str = "docs/maps"):
+    lats = outlook["lats"]
+    lons = outlook["lons"]
+    init_dt: datetime = outlook["init_dt"]
+    day_tag: str = outlook["day_tag"]
+    day_label: str = outlook["day_label"]
+    v_start: datetime = outlook["valid_start"]
+    v_end: datetime = outlook["valid_end"]
+    n_mem = int(outlook.get("n_members", 0))
+
+    out_dir = os.path.join(out_root, "outlook", init_dt.strftime("%Y%m%d_%HZ"))
+    os.makedirs(out_dir, exist_ok=True)
+    out_path = os.path.join(out_dir, f"snow_squall_outlook_{day_tag}_{init_dt:%Y%m%d%H}.png")
+
+    fig, ax = _base_map_axes()
+    cat_grid = _sanitize_for_plot(outlook["category"], sigma=0.0)
+
+    ax.contourf(
+        lons,
+        lats,
+        cat_grid,
+        levels=OUTLOOK_BOUNDS,
+        cmap=OUTLOOK_CMAP,
+        norm=OUTLOOK_NORM,
+        transform=ccrs.PlateCarree(),
+        alpha=MAP_FILL_ALPHA,
+        zorder=2,
+    )
+    _add_counties_feature(ax)
+    _add_roads_feature(ax)
+    _add_city_labels(ax)
+
+    legend_handles = [
+        Patch(facecolor="#FDBA74", edgecolor="#9A3412", alpha=0.75, label="Snow Squalls Possible"),
+        Patch(facecolor="#C2410C", edgecolor="#7C2D12", alpha=0.75, label="Snow Squalls Likely"),
+    ]
+    ax.legend(
+        handles=legend_handles,
+        loc="lower center",
+        bbox_to_anchor=(0.5, -0.14),
+        ncol=2,
+        frameon=True,
+        facecolor="white",
+        edgecolor="#cbd5e1",
+        fontsize=8.5,
+    )
+
+    subtitle = (
+        f"Init {init_dt:%Y-%m-%d %H}Z (00Z only) | Valid {v_start:%m/%d %H}Z-{v_end:%m/%d %H}Z | "
+        f"N={n_mem} members | +20% warning-climatology weight"
+    )
+    ax.set_title(f"Snow Squall Outlook — {day_label}\n{subtitle}", fontsize=11.5, fontweight="bold", pad=10)
+    plt.tight_layout()
+    plt.savefig(out_path, bbox_inches="tight")
+    plt.close(fig)
