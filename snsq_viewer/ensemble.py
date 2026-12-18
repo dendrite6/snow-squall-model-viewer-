@@ -5,6 +5,7 @@ from herbie import Herbie
 import numpy as np
 
 from .config import (
+    DETERMINISTIC_MODELS,
     ENSEMBLE_STEP_OFFSETS_HOURS,
     ENSEMBLE_WINDOW_HOURS,
     PROB_THRESHOLDS,
@@ -107,10 +108,6 @@ def _try_refs_member_grid_cached(
     fxx: int,
     member: str | int,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
-    """
-    Fetch and merge REFS/RRFS ensemble member prslevnomads + 2dfldnomads for a step.
-    Returns (lats, lons, snsq_2d, valid_mask_2d) or None.
-    """
     from .physics import compute_snsq_from_refs_datasets
 
     mem_int = _primary_member(member)
@@ -173,41 +170,140 @@ def _try_refs_member_grid_cached(
         del prs_ds, d2_ds, H_prs, H_2d
 
 
+def _try_det_grid_cached(
+    m_key: str,
+    syn_dt: datetime,
+    fxx: int,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
+    from .models import VAR_SEARCH_PATTERN, _load_rrfs_det_step
+    from .physics import compute_snsq_and_diagnostics
+
+    cfg = DETERMINISTIC_MODELS.get(m_key)
+    if cfg is None or fxx > int(cfg.get("max_fxx", 84)):
+        return None
+
+    cache_key = ("det_snsq", m_key, syn_dt.strftime("%Y%m%d%H"), int(fxx))
+    if cache_key in _GRID_CACHE:
+        return _GRID_CACHE[cache_key]
+
+    if m_key == "rrfs":
+        loaded = _load_rrfs_det_step(syn_dt, fxx)
+        if loaded is not None:
+            lats, lons, diag = loaded
+            valid_mask = ~np.ma.getmaskarray(diag["snsq_masked"])
+            res = (
+                np.asarray(lats, dtype=np.float32),
+                np.asarray(lons, dtype=np.float32),
+                _sanitize_2d(diag["snsq"], fill_val=0.0),
+                np.asarray(valid_mask, dtype=bool),
+            )
+            _GRID_CACHE[cache_key] = res
+            return res
+
+    date_str = syn_dt.strftime("%Y-%m-%d %H:00")
+    H = ds_list = None
+    try:
+        for prod in cfg["products"]:
+            H = Herbie(
+                date_str,
+                model=cfg["herbie_model"],
+                product=prod,
+                fxx=fxx,
+                priority=cfg["priorities"],
+                verbose=False,
+            )
+            if getattr(H, "grib", None) is None:
+                continue
+            ds_list = _to_list(H.xarray(VAR_SEARCH_PATTERN, remove_grib=True))
+            for candidate in ds_list:
+                if candidate is None or "latitude" not in candidate or "longitude" not in candidate:
+                    continue
+                try:
+                    diag = compute_snsq_and_diagnostics(candidate)
+                    valid_mask = ~np.ma.getmaskarray(diag["snsq_masked"])
+                    result = (
+                        np.asarray(candidate["latitude"].values, dtype=np.float32),
+                        np.asarray(candidate["longitude"].values, dtype=np.float32),
+                        _sanitize_2d(diag["snsq"], fill_val=0.0),
+                        np.asarray(valid_mask, dtype=bool),
+                    )
+                    _GRID_CACHE[cache_key] = result
+                    return result
+                except Exception:
+                    continue
+    except Exception:
+        pass
+    finally:
+        del ds_list, H
+
+    _GRID_CACHE[cache_key] = None
+    return None
+
+
 def _det_window_max(
     det_runs: dict[str, dict],
     m_key: str,
     syn_dt: datetime,
     win_start: datetime,
     win_end: datetime,
+    fetch_fallback: bool = True,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
     run = det_runs.get(m_key)
-    if run is None or run.get("init_dt") != syn_dt:
-        return None
-
-    window_grids = []
-    window_valid = []
-    for fxx, diag in run.get("steps", {}).items():
-        vtime = run["init_dt"] + timedelta(hours=fxx)
-        if win_start <= vtime < win_end:
-            grid = _sanitize_2d(diag["snsq"], fill_val=0.0)
-            valid = (
-                ~np.ma.getmaskarray(diag["snsq_masked"])
-                if "snsq_masked" in diag
-                else np.ones(grid.shape, dtype=bool)
+    if run is not None and run.get("init_dt") == syn_dt:
+        window_grids = []
+        window_valid = []
+        for fxx, diag in run.get("steps", {}).items():
+            vtime = run["init_dt"] + timedelta(hours=fxx)
+            if win_start <= vtime < win_end:
+                grid = _sanitize_2d(diag["snsq"], fill_val=0.0)
+                valid = (
+                    ~np.ma.getmaskarray(diag["snsq_masked"])
+                    if "snsq_masked" in diag
+                    else np.ones(grid.shape, dtype=bool)
+                )
+                window_grids.append(grid)
+                window_valid.append(np.asarray(valid, dtype=bool))
+        if window_grids:
+            max_2d = np.maximum(0.0, np.max(np.stack(window_grids, axis=0), axis=0))
+            any_valid = np.logical_or.reduce(window_valid)
+            return (
+                np.asarray(run["lats"], dtype=np.float32),
+                np.asarray(run["lons"], dtype=np.float32),
+                max_2d,
+                any_valid,
             )
-            window_grids.append(grid)
-            window_valid.append(np.asarray(valid, dtype=bool))
 
-    if not window_grids:
+    if not fetch_fallback:
         return None
 
-    max_2d = np.maximum(0.0, np.max(np.stack(window_grids, axis=0), axis=0))
-    any_valid = np.logical_or.reduce(window_valid)
+    start_fxx = max(0, int((win_start - syn_dt).total_seconds() // 3600))
+    end_fxx = int((win_end - syn_dt).total_seconds() // 3600)
+    step_grids = []
+    step_valids = []
+    ref_lats = ref_lons = None
+
+    for fxx in range(start_fxx, end_fxx + 1):
+        vtime = syn_dt + timedelta(hours=fxx)
+        if not (win_start <= vtime < win_end):
+            continue
+        res = _try_det_grid_cached(m_key, syn_dt, fxx)
+        if res is None:
+            continue
+        glat, glon, gsnsq, gvalid = res
+        if ref_lats is None or ref_lons is None:
+            ref_lats, ref_lons = glat, glon
+        step_grids.append(_regrid_to_ref(glon, glat, gsnsq, ref_lons, ref_lats))
+        step_valids.append(
+            _regrid_to_ref(glon, glat, gvalid.astype(np.float32), ref_lons, ref_lats) > 0.5
+        )
+
+    if not step_grids or ref_lats is None or ref_lons is None:
+        return None
     return (
-        np.asarray(run["lats"], dtype=np.float32),
-        np.asarray(run["lons"], dtype=np.float32),
-        max_2d,
-        any_valid,
+        ref_lats,
+        ref_lons,
+        np.maximum(0.0, np.max(np.stack(step_grids, axis=0), axis=0)),
+        np.logical_or.reduce(step_valids),
     )
 
 
@@ -217,10 +313,11 @@ def build_refs_24hr_ensemble_windows(
     step_offsets_hours: list[int] = ENSEMBLE_STEP_OFFSETS_HOURS,
     window_hours: int = ENSEMBLE_WINDOW_HOURS,
     members: list[str] | None = None,
+    include_deterministic: bool = True,
 ) -> list[dict]:
     """
-    Build 24-hr ensemble windows (mean, max, exceedance probabilities) stepped every 12 hours
-    up to +60h from reference_dt using only the current synoptic cycle (no time lagging).
+    Build 24-hr 7-member ensemble windows (HRRR + RRFS + REFS M01-M05) for the current
+    synoptic cycle (no time lagging).
     """
     current_syn_dt = latest_synoptic_dt(reference_dt)
     active_members = members if members is not None else REFS_MEMBERS
@@ -240,18 +337,21 @@ def build_refs_24hr_ensemble_windows(
         raw_entries: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
         member_labels: list[str] = []
 
-        for m_key, m_model in [("hrrr", "HRRR"), ("rrfs", "RRFS")]:
-            det_res = _det_window_max(det_runs, m_key, current_syn_dt, win_start, win_end)
-            if det_res is not None:
-                glat, glon, max_2d, valid_2d = det_res
-                if ref_lats is None or ref_lons is None:
-                    ref_lats, ref_lons = glat, glon
-                raw_entries.append((glon, glat, max_2d, valid_2d))
-                member_labels.append(f"{m_model}_{current_syn_dt:%H}Z")
-                print(
-                    f"[INFO] Window +{offset_hr:02d}h..+{offset_hr+window_hours:02d}h: added {m_model}_{current_syn_dt:%H}Z",
-                    flush=True,
+        if include_deterministic:
+            for m_key, m_model in [("hrrr", "HRRR"), ("rrfs", "RRFS")]:
+                det_res = _det_window_max(
+                    det_runs, m_key, current_syn_dt, win_start, win_end, fetch_fallback=True
                 )
+                if det_res is not None:
+                    glat, glon, max_2d, valid_2d = det_res
+                    if ref_lats is None or ref_lons is None:
+                        ref_lats, ref_lons = glat, glon
+                    raw_entries.append((glon, glat, max_2d, valid_2d))
+                    member_labels.append(f"{m_model}_{current_syn_dt:%H}Z")
+                    print(
+                        f"[INFO] Window +{offset_hr:02d}h..+{offset_hr+window_hours:02d}h: added {m_model}_{current_syn_dt:%H}Z",
+                        flush=True,
+                    )
 
         for mem in active_members:
             print(
