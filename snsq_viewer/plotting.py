@@ -53,7 +53,6 @@ def _safe_add_natural_earth(ax, category: str, name: str, scale: str, **kwargs) 
 
 
 def _add_counties_feature(ax):
-    # Guard against 404/network failures on optional county shapefiles in CI.
     for scale in ("10m", "50m"):
         for name in ("admin_2_counties_lakes", "admin_2_counties"):
             if _safe_add_natural_earth(
@@ -70,7 +69,6 @@ def _add_counties_feature(ax):
 
 
 def _add_roads_feature(ax):
-    # Intentionally skipped: Natural Earth 50m roads frequently 404s on GitHub Actions runners.
     return
 
 
@@ -310,6 +308,7 @@ def generate_refs_ensemble_plots(ens_data: dict, out_root: str = "docs/maps"):
     v_start: datetime = ens_data["valid_start"]
     v_end: datetime = ens_data["valid_end"]
     n_mem = int(ens_data.get("n_members", 0))
+    cohort_label = f"{n_mem}-Member Ensemble" if n_mem > 0 else "Ensemble"
 
     step_tag = f"f{start_hr:03d}_f{end_hr:03d}"
     ens_dir = os.path.join(out_root, "refs_ensemble", init_dt.strftime("%Y%m%d_%HZ"), step_tag)
@@ -325,7 +324,7 @@ def generate_refs_ensemble_plots(ens_data: dict, out_root: str = "docs/maps"):
         lats,
         ens_data["ens_mean"],
         None,
-        title=f"7-Member Ensemble 24-hr Mean SNSQ (+{start_hr:02d}h to +{end_hr:02d}h)",
+        title=f"{cohort_label} 24-hr Mean SNSQ (+{start_hr:02d}h to +{end_hr:02d}h)",
         subtitle=window_str,
         out_path=os.path.join(ens_dir, f"refs_24hr_mean_{step_tag}.png"),
         include_mslp=False,
@@ -336,7 +335,7 @@ def generate_refs_ensemble_plots(ens_data: dict, out_root: str = "docs/maps"):
         lats,
         ens_data["ens_max"],
         None,
-        title=f"7-Member Ensemble 24-hr Max SNSQ (+{start_hr:02d}h to +{end_hr:02d}h)",
+        title=f"{cohort_label} 24-hr Max SNSQ (+{start_hr:02d}h to +{end_hr:02d}h)",
         subtitle=window_str,
         out_path=os.path.join(ens_dir, f"refs_24hr_max_{step_tag}.png"),
         include_mslp=False,
@@ -371,7 +370,7 @@ def generate_refs_ensemble_plots(ens_data: dict, out_root: str = "docs/maps"):
         cbar.set_label(f"Probability of 24-hr SNSQ > {thresh:.1f}", fontsize=9.5, weight="bold")
         cbar.ax.tick_params(labelsize=8)
         ax.set_title(
-            f"7-Member Ensemble 24-hr Probability SNSQ > {thresh:.1f} (+{start_hr:02d}h to +{end_hr:02d}h)\n{window_str}",
+            f"{cohort_label} 24-hr Probability SNSQ > {thresh:.1f} (+{start_hr:02d}h to +{end_hr:02d}h)\n{window_str}",
             fontsize=11.5,
             fontweight="bold",
             pad=10,
