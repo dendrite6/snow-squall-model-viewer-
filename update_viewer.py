@@ -51,13 +51,19 @@ def parse_args():
         "--include-deterministic",
         action="store_true",
         default=True,
-        help="Include HRRR and RRFS in the ensemble (7-member blend).",
+        help="Include HRRR and RRFS in the ensemble (7-member blend up to F048, 6-member after).",
     )
     parser.add_argument(
         "--no-deterministic",
         dest="include_deterministic",
         action="store_false",
         help="Exclude HRRR and RRFS from the ensemble.",
+    )
+    parser.add_argument(
+        "--allow-outlook-refetch",
+        action="store_true",
+        default=False,
+        help="Allow fallback Herbie GRIB fetching inside outlook when det_runs is empty.",
     )
     parser.add_argument(
         "--force-outlook",
@@ -253,6 +259,7 @@ def main():
             members=members,
             include_deterministic=args.include_deterministic,
             force_hour=args.force_outlook,
+            allow_refetch=args.allow_outlook_refetch,
         )
         for olk in outlooks:
             generate_snow_squall_outlook_plots(olk, out_root=args.out_dir)
