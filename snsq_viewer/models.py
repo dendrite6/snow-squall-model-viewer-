@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from herbie import Herbie
 import numpy as np
 
-from snsq_viewer.config import DETERMINISTIC_MODELS, REFS_MEMBER_PRODUCTS
+from snsq_viewer.config import DETERMINISTIC_MODELS, REFS_MEMBER_PRODUCTS, latest_synoptic_dt
 from snsq_viewer.physics import (
     compute_snsq_and_diagnostics,
     compute_snsq_from_hrrr_datasets,
@@ -14,7 +14,10 @@ from snsq_viewer.physics import (
 )
 
 VAR_SEARCH_PATTERN = r"(TMP|RH|UGRD|VGRD|PRES|MSLMA):.*"
-REFS_PRS_PATTERN = r"(TMP|RH|UGRD|VGRD|HGT):(surface|2 m above ground|10 m above ground|1000 mb|950 mb|925 mb|900 mb|850 mb|800 mb)"
+REFS_PRS_PATTERN = (
+    r"(TMP|RH|UGRD|VGRD|HGT):"
+    r"(surface|2 m above ground|10 m above ground|1000 mb|950 mb|925 mb|900 mb|850 mb|800 mb)"
+)
 REFS_2D_PATTERN = r"(TMP|RH|UGRD|VGRD|PRES|MSLMA):.*"
 
 RRFS_PRODUCT_PAIRS: tuple[tuple[str, str], ...] = (
@@ -170,3 +173,50 @@ def load_deterministic_step(model_key: str, init_dt: datetime, fxx: int):
         if res is not None:
             return res
     return _load_det_step_fallback(model_key, init_dt, fxx)
+
+
+def run_deterministic_model(
+    model_key: str,
+    reference_dt: datetime | None = None,
+    forecast_hours: list[int] | None = None,
+) -> dict | None:
+    cfg = DETERMINISTIC_MODELS.get(model_key)
+    if cfg is None:
+        return None
+
+    ref_dt = reference_dt or datetime.now(timezone.utc).replace(tzinfo=None)
+    init_dt = latest_synoptic_dt(ref_dt)
+    max_fxx = int(cfg.get("max_fxx", 84))
+    step_hours = int(cfg.get("step_hours", 3))
+
+    if forecast_hours is None:
+        fxx_list = list(range(0, max_fxx + 1, step_hours))
+    else:
+        fxx_list = [int(f) for f in forecast_hours if 0 <= int(f) <= max_fxx]
+
+    steps: dict[int, dict] = {}
+    ref_lats = ref_lons = None
+
+    for fxx in fxx_list:
+        loaded = load_deterministic_step(model_key, init_dt, fxx)
+        if loaded is None:
+            continue
+        lats, lons, diag = loaded
+        if ref_lats is None or ref_lons is None:
+            ref_lats = np.asarray(lats, dtype=np.float32)
+            ref_lons = np.asarray(lons, dtype=np.float32)
+        steps[fxx] = diag
+
+    if not steps or ref_lats is None or ref_lons is None:
+        print(f"[WARN] {model_key.upper()} {init_dt:%Y-%m-%d %H}Z: no valid forecast steps.", flush=True)
+        return None
+
+    max_fxx_loaded = max(steps.keys())
+    return {
+        "model": model_key,
+        "init_dt": init_dt,
+        "valid_end": init_dt + timedelta(hours=max_fxx_loaded),
+        "lats": ref_lats,
+        "lons": ref_lons,
+        "steps": steps,
+    }
