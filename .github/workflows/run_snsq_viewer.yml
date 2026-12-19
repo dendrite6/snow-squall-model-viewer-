@@ -1,299 +1,186 @@
-name: Snow Squall Model Viewer Pipeline
+name: Snow Squall Model Viewer
 
 on:
-  schedule:
-    - cron: '00 4,10,16,22 * * *'
   workflow_dispatch:
     inputs:
       init_time:
-        description: 'Optional synoptic run (YYYY-MM-DD HH:MM), blank = latest synoptic'
+        description: "Optional synoptic init time (YYYY-MM-DD HH:MM)"
         required: false
-        default: ''
-      publish_run_id:
-        description: 'Optional existing run ID to republish artifacts without re-running models'
-        required: false
-        default: ''
-
-concurrency:
-  group: snsq-viewer-pipeline
-  cancel-in-progress: true
+        type: string
+  schedule:
+    - cron: "30 2 * * *"
 
 permissions:
   contents: write
 
+concurrency:
+  group: snsq-viewer-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHONUNBUFFERED: "1"
+  PYTHONWARNINGS: "ignore::FutureWarning,ignore::UserWarning"
+  OMP_NUM_THREADS: "2"
+  OPENBLAS_NUM_THREADS: "2"
+  CARTOPY_DATA_DIR: "${{ runner.temp }}/cartopy_data"
+
 jobs:
   deterministic:
-    if: github.event.inputs.publish_run_id == ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    outputs:
-      init_time: ${{ steps.resolve_init.outputs.init_time }}
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-          cache: 'pip'
-
-      - name: Cache Cartopy Natural Earth Data
+          python-version: "3.11"
+          cache: "pip"
+      - name: Cache Cartopy shapefiles
         uses: actions/cache@v4
         with:
-          path: ~/.local/share/cartopy
-          key: cartopy-ne-v2-${{ hashFiles('snsq_viewer/plotting.py', 'snsq_viewer/config.py') }}
+          path: ${{ env.CARTOPY_DATA_DIR }}
+          key: cartopy-ne-${{ hashFiles('snsq_viewer/plotting.py') }}
           restore-keys: |
-            cartopy-ne-v2-
-            cartopy-ne-v1-
-
-      - name: Install System Dependencies for Cartopy & eccodes
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libeccodes-dev libgeos-dev libproj-dev proj-bin
-
-      - name: Install Python Packages
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Resolve Init Time
-        id: resolve_init
+            cartopy-ne-
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements.txt
+      - name: Run deterministic stage
         env:
-          INPUT_INIT_TIME: ${{ github.event.inputs.init_time }}
-        run: |
-          if [ -n "$INPUT_INIT_TIME" ]; then
-            echo "init_time=$INPUT_INIT_TIME" >> "$GITHUB_OUTPUT"
-          else
-            SYN_DT=$(python -u -c "from datetime import datetime, timezone; from snsq_viewer.config import latest_synoptic_dt; dt=latest_synoptic_dt(datetime.now(timezone.utc)); print(f'{dt:%Y-%m-%d %H:%M}')")
-            echo "init_time=$SYN_DT" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Run Deterministic Models (HRRR & RRFS)
-        env:
-          SNSQ_INIT_TIME: ${{ steps.resolve_init.outputs.init_time }}
-          PYTHONWARNINGS: ignore::FutureWarning,ignore::UserWarning
-          OMP_NUM_THREADS: "2"
-          OPENBLAS_NUM_THREADS: "2"
+          SNSQ_INIT_TIME: ${{ inputs.init_time }}
         run: |
           python -u update_viewer.py \
             --stage deterministic \
-            --init-time "$SNSQ_INIT_TIME" \
-            --manifest-path docs/manifest_det.json
-
-      - name: Upload Deterministic Artifacts
+            ${SNSQ_INIT_TIME:+--init-time "$SNSQ_INIT_TIME"} \
+            --out-dir docs/maps \
+            --manifest-path docs/manifest_deterministic.json
+      - name: Upload deterministic outputs
         uses: actions/upload-artifact@v4
         with:
-          name: snsq-deterministic
+          name: snsq-deterministic-${{ github.run_id }}
           path: |
             docs/maps/hrrr
             docs/maps/rrfs
-            docs/manifest_det.json
+            docs/manifest_deterministic.json
           if-no-files-found: warn
+          retention-days: 2
 
-  refs-ensemble:
-    if: github.event.inputs.publish_run_id == ''
-    needs: deterministic
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        chunk:
-          - name: win_00_24
-            windows: "0,12"
-          - name: win_36_60
-            windows: "24,36"
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-          cache: 'pip'
-
-      - name: Cache Cartopy Natural Earth Data
-        uses: actions/cache@v4
-        with:
-          path: ~/.local/share/cartopy
-          key: cartopy-ne-v2-${{ hashFiles('snsq_viewer/plotting.py', 'snsq_viewer/config.py') }}
-          restore-keys: |
-            cartopy-ne-v2-
-            cartopy-ne-v1-
-
-      - name: Install System Dependencies for Cartopy & eccodes
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libeccodes-dev libgeos-dev libproj-dev proj-bin
-
-      - name: Install Python Packages
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Build 7-Member Ensemble Chunk (${{ matrix.chunk.name }})
-        env:
-          SNSQ_INIT_TIME: ${{ needs.deterministic.outputs.init_time }}
-          WINDOWS: ${{ matrix.chunk.windows }}
-          CHUNK_NAME: ${{ matrix.chunk.name }}
-          PYTHONWARNINGS: ignore::FutureWarning,ignore::UserWarning
-          OMP_NUM_THREADS: "2"
-          OPENBLAS_NUM_THREADS: "2"
-        run: |
-          python -u update_viewer.py \
-            --stage ensemble \
-            --init-time "$SNSQ_INIT_TIME" \
-            --windows "$WINDOWS" \
-            --include-deterministic \
-            --manifest-path "docs/manifest_${CHUNK_NAME}.json"
-
-      - name: Upload Ensemble Chunk Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: snsq-ensemble-${{ matrix.chunk.name }}
-          path: |
-            docs/maps/refs_ensemble
-            docs/manifest_${{ matrix.chunk.name }}.json
-          if-no-files-found: warn
-
-  outlook:
-    if: github.event.inputs.publish_run_id == '' && endsWith(needs.deterministic.outputs.init_time, '00:00')
+  ensemble:
     needs: deterministic
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-          cache: 'pip'
-
-      - name: Cache Cartopy Natural Earth Data
+          python-version: "3.11"
+          cache: "pip"
+      - name: Cache Cartopy shapefiles
         uses: actions/cache@v4
         with:
-          path: ~/.local/share/cartopy
-          key: cartopy-ne-v2-${{ hashFiles('snsq_viewer/plotting.py', 'snsq_viewer/config.py') }}
+          path: ${{ env.CARTOPY_DATA_DIR }}
+          key: cartopy-ne-${{ hashFiles('snsq_viewer/plotting.py') }}
           restore-keys: |
-            cartopy-ne-v2-
-            cartopy-ne-v1-
-
-      - name: Install System Dependencies for Cartopy & eccodes
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libeccodes-dev libgeos-dev libproj-dev proj-bin
-
-      - name: Install Python Packages
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Build 00Z Snow Squall Outlooks
+            cartopy-ne-
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements.txt
+      - name: Download deterministic artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: snsq-deterministic-${{ github.run_id }}
+          path: .
+      - name: Run REFS ensemble stage
         env:
-          SNSQ_INIT_TIME: ${{ needs.deterministic.outputs.init_time }}
-          PYTHONWARNINGS: ignore::FutureWarning,ignore::UserWarning
-          OMP_NUM_THREADS: "2"
-          OPENBLAS_NUM_THREADS: "2"
+          SNSQ_INIT_TIME: ${{ inputs.init_time }}
         run: |
           python -u update_viewer.py \
-            --stage outlook \
-            --init-time "$SNSQ_INIT_TIME" \
-            --include-deterministic \
-            --manifest-path docs/manifest_outlook.json
-
-      - name: Upload Outlook Artifact
+            --stage ensemble \
+            ${SNSQ_INIT_TIME:+--init-time "$SNSQ_INIT_TIME"} \
+            --out-dir docs/maps \
+            --manifest-path docs/manifest_ensemble.json
+      - name: Upload ensemble outputs
         uses: actions/upload-artifact@v4
         with:
-          name: snsq-outlook
+          name: snsq-ensemble-${{ github.run_id }}
+          path: |
+            docs/maps/refs_ensemble
+            docs/manifest_ensemble.json
+          if-no-files-found: warn
+          retention-days: 2
+
+  outlook:
+    needs: [deterministic, ensemble]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Cache Cartopy shapefiles
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CARTOPY_DATA_DIR }}
+          key: cartopy-ne-${{ hashFiles('snsq_viewer/plotting.py') }}
+          restore-keys: |
+            cartopy-ne-
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements.txt
+      - name: Download upstream artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: snsq-*-${{ github.run_id }}
+          merge-multiple: true
+          path: .
+      - name: Run 00Z outlook stage (no duplicate deterministic fetch)
+        env:
+          SNSQ_INIT_TIME: ${{ inputs.init_time }}
+        run: |
+          echo "[INFO] Downloaded artifacts:"
+          find docs/maps docs/manifest_*.json -maxdepth 4 2>/dev/null || true
+          python -u update_viewer.py \
+            --stage outlook \
+            ${SNSQ_INIT_TIME:+--init-time "$SNSQ_INIT_TIME"} \
+            --out-dir docs/maps \
+            --manifest-path docs/manifest_outlook.json
+      - name: Upload outlook outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: snsq-outlook-${{ github.run_id }}
           path: |
             docs/maps/outlook
             docs/manifest_outlook.json
           if-no-files-found: warn
+          retention-days: 2
 
   publish:
-    if: always() && (github.event.inputs.publish_run_id != '' || (needs.deterministic.result == 'success' && needs.refs-ensemble.result == 'success' && (needs.outlook.result == 'success' || needs.outlook.result == 'skipped')))
-    needs: [deterministic, refs-ensemble, outlook]
+    needs: [deterministic, ensemble, outlook]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-          cache: 'pip'
-
-      - name: Install Python Packages
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Download All Map Artifacts (Current Run)
-        if: github.event.inputs.publish_run_id == ''
+          python-version: "3.11"
+          cache: "pip"
+      - name: Download all stage artifacts
         uses: actions/download-artifact@v4
         with:
-          path: _artifacts
-          merge-multiple: false
-
-      - name: Download All Map Artifacts (Existing Run ID)
-        if: github.event.inputs.publish_run_id != ''
-        uses: actions/download-artifact@v4
-        with:
-          path: _artifacts
-          merge-multiple: false
-          run-id: ${{ github.event.inputs.publish_run_id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Restore Maps & Stage Partial Manifests
+          pattern: snsq-*-${{ github.run_id }}
+          merge-multiple: true
+          path: .
+      - name: Merge manifests and commit
         run: |
-          rm -rf docs/maps/_staged _merge_inputs
-          mkdir -p docs/maps _merge_inputs
-          for art_dir in _artifacts/*; do
-            [ -d "$art_dir" ] || continue
-            echo "Inspecting artifact: $art_dir"
-            for m in hrrr rrfs refs_ensemble outlook; do
-              if [ -d "$art_dir/$m" ]; then
-                mkdir -p "docs/maps/$m"
-                cp -r "$art_dir/$m/." "docs/maps/$m/"
-              elif [ -d "$art_dir/docs/maps/$m" ]; then
-                mkdir -p "docs/maps/$m"
-                cp -r "$art_dir/docs/maps/$m/." "docs/maps/$m/"
-              elif [ -d "$art_dir/maps/$m" ]; then
-                mkdir -p "docs/maps/$m"
-                cp -r "$art_dir/maps/$m/." "docs/maps/$m/"
-              fi
-            done
-            find "$art_dir" -maxdepth 4 -name 'manifest_*.json' -exec cp -f {} _merge_inputs/ \;
-          done
-          echo "PNG count in docs/maps: $(find docs/maps -name '*.png' | wc -l)"
-          find docs/maps -maxdepth 3 -type d
-
-      - name: Merge Manifests
-        run: |
-          python -u update_viewer.py \
-            --merge-manifests "_merge_inputs/manifest_*.json" \
-            --manifest-path docs/manifest.json
-
-      - name: Commit and Push Updated Viewer Assets
-        run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git status --ignored --short docs/maps || true
-          git add -f docs/maps
-          git add docs/manifest.json
-          [ -f docs/index.html ] && git add docs/index.html || true
-          git diff --staged --stat
-          if ! git diff --staged --quiet; then
-            git commit -m "Update Snow Squall Model Viewer maps [$(date -u +'%Y-%m-%d %H:%M UTC')]"
-            git pull --rebase --autostash origin "$(git rev-parse --abbrev-ref HEAD)"
-            git push
-          fi
+          python -u -c '
+          import glob, json, os
+          merged = {"manifests": []}
+          for p in sorted(glob.glob("docs/manifest_*.json")):
+              with open(p, "r", encoding="utf-8") as f:
+                  merged["manifests"].append({"file": os.path.basename(p), "data": json.load(f)})
+          with open("docs/manifest.json", "w", encoding="utf-8") as f:
+              json.dump(merged, f, indent=2)
+          print("[INFO] Wrote docs/manifest.json with", len(merged["manifests"]), "fragments", flush=True)
+          '
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/maps docs/manifest.json
+          git diff --cached --quiet || (git commit -m "Update snow squall viewer maps" && git push)
