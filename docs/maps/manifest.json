@@ -1,6 +1,6 @@
 {
-  "updated_at": "2026-12-19T10:31:55.399580+00:00",
-  "entry_count": 62,
+  "updated_at": "2026-12-19T16:33:02.432703+00:00",
+  "entry_count": 77,
   "entries": [
     {
       "run_cycle": "2026-12-18T12Z",
@@ -558,6 +558,141 @@
       "fhr": 48,
       "kind": "ensemble_prob",
       "path": "ensemble/20261219_06Z/refs_7member_prob_f048_c0.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T12Z",
+      "valid_time": "2026-12-19T12Z",
+      "model": "HRRR",
+      "fhr": 0,
+      "kind": "deterministic_snsq",
+      "path": "deterministic/20261219_12Z/hrrr_snsq_f000.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T12Z",
+      "valid_time": "2026-12-20T00Z",
+      "model": "HRRR",
+      "fhr": 12,
+      "kind": "deterministic_snsq",
+      "path": "deterministic/20261219_12Z/hrrr_snsq_f012.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T12Z",
+      "valid_time": "2026-12-20T12Z",
+      "model": "HRRR",
+      "fhr": 24,
+      "kind": "deterministic_snsq",
+      "path": "deterministic/20261219_12Z/hrrr_snsq_f024.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T12Z",
+      "valid_time": "2026-12-21T00Z",
+      "model": "HRRR",
+      "fhr": 36,
+      "kind": "deterministic_snsq",
+      "path": "deterministic/20261219_12Z/hrrr_snsq_f036.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T12Z",
+      "valid_time": "2026-12-21T12Z",
+      "model": "HRRR",
+      "fhr": 48,
+      "kind": "deterministic_snsq",
+      "path": "deterministic/20261219_12Z/hrrr_snsq_f048.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T12Z",
+      "valid_time": "2026-12-19T12Z",
+      "model": "RRFS",
+      "fhr": 0,
+      "kind": "deterministic_snsq",
+      "path": "deterministic/20261219_12Z/rrfs_snsq_f000.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T12Z",
+      "valid_time": "2026-12-20T00Z",
+      "model": "RRFS",
+      "fhr": 12,
+      "kind": "deterministic_snsq",
+      "path": "deterministic/20261219_12Z/rrfs_snsq_f012.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T12Z",
+      "valid_time": "2026-12-20T12Z",
+      "model": "RRFS",
+      "fhr": 24,
+      "kind": "deterministic_snsq",
+      "path": "deterministic/20261219_12Z/rrfs_snsq_f024.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T12Z",
+      "valid_time": "2026-12-21T00Z",
+      "model": "RRFS",
+      "fhr": 36,
+      "kind": "deterministic_snsq",
+      "path": "deterministic/20261219_12Z/rrfs_snsq_f036.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T12Z",
+      "valid_time": "2026-12-21T12Z",
+      "model": "RRFS",
+      "fhr": 48,
+      "kind": "deterministic_snsq",
+      "path": "deterministic/20261219_12Z/rrfs_snsq_f048.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T12Z",
+      "valid_time": "2026-12-19T12Z",
+      "model": "REFS_7MEM",
+      "fhr": 0,
+      "kind": "ensemble_prob",
+      "path": "ensemble/20261219_12Z/refs_7member_prob_f000_c0.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T12Z",
+      "valid_time": "2026-12-20T00Z",
+      "model": "REFS_7MEM",
+      "fhr": 12,
+      "kind": "ensemble_prob",
+      "path": "ensemble/20261219_12Z/refs_7member_prob_f012_c1.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T12Z",
+      "valid_time": "2026-12-20T12Z",
+      "model": "REFS_7MEM",
+      "fhr": 24,
+      "kind": "ensemble_prob",
+      "path": "ensemble/20261219_12Z/refs_7member_prob_f024_c2.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T12Z",
+      "valid_time": "2026-12-21T00Z",
+      "model": "REFS_7MEM",
+      "fhr": 36,
+      "kind": "ensemble_prob",
+      "path": "ensemble/20261219_12Z/refs_7member_prob_f036_c3.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T12Z",
+      "valid_time": "2026-12-21T12Z",
+      "model": "REFS_7MEM",
+      "fhr": 48,
+      "kind": "ensemble_prob",
+      "path": "ensemble/20261219_12Z/refs_7member_prob_f048_c0.png",
       "max_value": 0.0
     }
   ]
