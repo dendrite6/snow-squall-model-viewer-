@@ -1,5 +1,3 @@
-run_snsq_viewer.yml
-100%
 name: Snow Squall Model Viewer Pipeline
 
 on:
