@@ -187,8 +187,8 @@ def build_snow_squall_outlooks(
             np.clip(p_gt_3 * (1.0 + clim_weight * clim_norm), 0.0, 1.0), sigma=smooth_sigma
         )
 
-        possible = (p_gt_1_adj > 0.30) | (p_gt_3_adj > 0.10)
-        likely = (p_gt_1_adj > 0.60) | (p_gt_3_adj > 0.30)
+        possible = (p_gt_1_adj > 0.40) | (p_gt_3_adj > 0.30)
+        likely = (p_gt_1_adj > 0.80) | (p_gt_3_adj > 0.50)
 
         category = np.zeros(ref_lats.shape, dtype=np.int32)
         category[possible] = 1
