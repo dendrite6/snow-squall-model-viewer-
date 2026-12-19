@@ -13,12 +13,23 @@ from snsq_viewer.physics import (
     compute_snsq_from_refs_datasets,
 )
 
-VAR_SEARCH_PATTERN = r"(TMP|RH|UGRD|VGRD|PRES|MSLMA):.*"
+HRRR_LEVEL_FILTER = (
+    r"(surface|2 m above ground|10 m above ground|mean sea level|800 mb|850 mb|925 mb)"
+)
+VAR_SEARCH_PATTERN = rf"(TMP|RH|UGRD|VGRD|PRES|MSLMA):{HRRR_LEVEL_FILTER}"
+HRRR_PRS_PATTERN = rf"(TMP|RH|UGRD|VGRD):(?:800 mb|850 mb|925 mb|2 m above ground|10 m above ground)"
+HRRR_SFC_PATTERN = (
+    rf"(TMP|RH|UGRD|VGRD|PRES|MSLMA):"
+    rf"(?:surface|2 m above ground|10 m above ground|mean sea level)"
+)
 REFS_PRS_PATTERN = (
     r"(TMP|RH|UGRD|VGRD|HGT):"
-    r"(surface|2 m above ground|10 m above ground|1000 mb|950 mb|925 mb|900 mb|850 mb|800 mb)"
+    r"(?:surface|2 m above ground|10 m above ground|1000 mb|950 mb|925 mb|900 mb|850 mb|800 mb)"
 )
-REFS_2D_PATTERN = r"(TMP|RH|UGRD|VGRD|PRES|MSLMA):.*"
+REFS_2D_PATTERN = (
+    r"(TMP|RH|UGRD|VGRD|PRES|MSLMA):"
+    r"(?:surface|2 m above ground|10 m above ground|mean sea level)"
+)
 
 RRFS_PRODUCT_PAIRS: tuple[tuple[str, str], ...] = (
     (REFS_MEMBER_PRODUCTS[0], REFS_MEMBER_PRODUCTS[1]),
@@ -56,12 +67,12 @@ def _load_hrrr_det_step(init_dt: datetime, fxx: int):
             verbose=False,
         )
         prs_ds = (
-            _to_list(H_prs.xarray(VAR_SEARCH_PATTERN, remove_grib=True))
+            _to_list(H_prs.xarray(HRRR_PRS_PATTERN, remove_grib=True))
             if getattr(H_prs, "grib", None) is not None
             else []
         )
         sfc_ds = (
-            _to_list(H_sfc.xarray(VAR_SEARCH_PATTERN, remove_grib=True))
+            _to_list(H_sfc.xarray(HRRR_SFC_PATTERN, remove_grib=True))
             if getattr(H_sfc, "grib", None) is not None
             else []
         )
@@ -205,6 +216,7 @@ def run_deterministic_model(
     ref_lats = ref_lons = None
 
     for fxx in fxx_list:
+        print(f"[INFO] {model_key.upper()} F{fxx:03d}...", flush=True)
         loaded = load_deterministic_step(model_key, init_dt, fxx)
         if loaded is None:
             continue
@@ -213,6 +225,11 @@ def run_deterministic_model(
             ref_lats = np.asarray(lats, dtype=np.float32)
             ref_lons = np.asarray(lons, dtype=np.float32)
         steps[fxx] = diag
+        raw = np.asarray(diag.get("snsq", 0.0), dtype=np.float32)
+        print(
+            f"[INFO] {model_key.upper()} F{fxx:03d} ok (max_snsq={np.nanmax(raw):.3f})",
+            flush=True,
+        )
 
     if not steps or ref_lats is None or ref_lons is None:
         print(f"[WARN] {model_key.upper()} {init_dt:%Y-%m-%d %H}Z: no valid forecast steps.", flush=True)
