@@ -16,6 +16,25 @@ from .config import (
 )
 from .ensemble import _det_window_max, _regrid_to_ref, _try_refs_member_grid_cached, clear_ensemble_caches
 
+HRRR_ENSEMBLE_MAX_FXX = 48
+
+
+def _hrrr_valid_for_window(
+    det_runs: dict[str, dict] | None,
+    start_fxx: int,
+    end_fxx: int,
+    max_fxx: int = HRRR_ENSEMBLE_MAX_FXX,
+) -> bool:
+    if start_fxx >= max_fxx or end_fxx > max_fxx:
+        return False
+    if not isinstance(det_runs, dict):
+        return False
+    hrrr_run = det_runs.get("hrrr")
+    if not hrrr_run:
+        return False
+    steps = hrrr_run.get("steps") or {}
+    return any(0 <= int(fxx) <= max_fxx for fxx in steps.keys())
+
 
 def _rasterize_warning_shapefiles(
     lons: np.ndarray,
@@ -102,6 +121,7 @@ def build_snow_squall_outlooks(
     clim_weight: float = OUTLOOK_CLIM_WEIGHT,
     smooth_sigma: float = OUTLOOK_SMOOTH_SIGMA,
     force_hour: bool = False,
+    allow_refetch: bool = False,
 ) -> list[dict]:
     if init_dt.hour != OUTLOOK_INIT_HOUR and not force_hour:
         print(
@@ -117,15 +137,35 @@ def build_snow_squall_outlooks(
     for day_tag, start_fxx, end_fxx, day_label in OUTLOOK_WINDOWS:
         win_start = init_dt + timedelta(hours=start_fxx)
         win_end = init_dt + timedelta(hours=end_fxx)
+        print(
+            f"[INFO] Outlook {day_tag} ({day_label}): F{start_fxx:03d}-F{end_fxx:03d} "
+            f"include_det={include_deterministic} allow_refetch={allow_refetch}",
+            flush=True,
+        )
 
         ref_lats = ref_lons = None
         raw_entries: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
         member_labels: list[str] = []
 
         if include_deterministic:
-            for m_key, m_model in [("hrrr", "HRRR"), ("rrfs", "RRFS")]:
+            include_hrrr = _hrrr_valid_for_window(det_runs, start_fxx, end_fxx)
+            if not include_hrrr:
+                print(
+                    f"[INFO] Outlook {day_tag}: phasing out HRRR past F{HRRR_ENSEMBLE_MAX_FXX:03d}.",
+                    flush=True,
+                )
+            det_candidates = [("rrfs", "RRFS")]
+            if include_hrrr:
+                det_candidates.insert(0, ("hrrr", "HRRR"))
+
+            for m_key, m_model in det_candidates:
                 det_res = _det_window_max(
-                    det_runs, m_key, init_dt, win_start, win_end, fetch_fallback=True
+                    det_runs,
+                    m_key,
+                    init_dt,
+                    win_start,
+                    win_end,
+                    fetch_fallback=allow_refetch,
                 )
                 if det_res is not None:
                     glat, glon, max_2d, valid_2d = det_res
@@ -133,6 +173,7 @@ def build_snow_squall_outlooks(
                         ref_lats, ref_lons = glat, glon
                     raw_entries.append((glon, glat, max_2d, valid_2d))
                     member_labels.append(f"{m_model}_{init_dt:%H}Z")
+                    print(f"[INFO] Outlook {day_tag}: added {m_model}", flush=True)
 
         for mem in active_members:
             step_grids = []
@@ -159,6 +200,10 @@ def build_snow_squall_outlooks(
                     np.logical_or.reduce(step_valids),
                 ))
                 member_labels.append(f"REFS_{mem}_{init_dt:%H}Z")
+                print(
+                    f"[INFO] Outlook {day_tag}: added REFS_{mem} ({len(step_grids)} steps)",
+                    flush=True,
+                )
 
         if not raw_entries or ref_lats is None or ref_lons is None:
             print(f"[WARN] No members available for {day_label}; skipping.", flush=True)
@@ -208,6 +253,7 @@ def build_snow_squall_outlooks(
             "member_labels": member_labels,
             "category": np.ma.masked_where(~any_valid, category),
         })
+        print(f"[INFO] Outlook {day_tag}: complete (n_members={stacked.shape[0]}).", flush=True)
 
     clear_ensemble_caches(clear_nn=False)
     return outlooks
