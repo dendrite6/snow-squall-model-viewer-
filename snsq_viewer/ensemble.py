@@ -163,7 +163,11 @@ def _try_refs_member_grid_cached(
         )
         _GRID_CACHE[cache_key] = result
         return result
-    except Exception:
+    except Exception as exc:
+        print(
+            f"[WARN] REFS member {member} F{fxx:03d} load failed ({type(exc).__name__}: {exc})",
+            flush=True,
+        )
         _GRID_CACHE[cache_key] = None
         return None
     finally:
@@ -175,8 +179,7 @@ def _try_det_grid_cached(
     syn_dt: datetime,
     fxx: int,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
-    from .models import VAR_SEARCH_PATTERN, _load_rrfs_det_step
-    from .physics import compute_snsq_and_diagnostics
+    from .models import load_deterministic_step
 
     cfg = DETERMINISTIC_MODELS.get(m_key)
     if cfg is None or fxx > int(cfg.get("max_fxx", 84)):
@@ -186,58 +189,25 @@ def _try_det_grid_cached(
     if cache_key in _GRID_CACHE:
         return _GRID_CACHE[cache_key]
 
-    if m_key == "rrfs":
-        loaded = _load_rrfs_det_step(syn_dt, fxx)
-        if loaded is not None:
-            lats, lons, diag = loaded
-            valid_mask = ~np.ma.getmaskarray(diag["snsq_masked"])
-            res = (
-                np.asarray(lats, dtype=np.float32),
-                np.asarray(lons, dtype=np.float32),
-                _sanitize_2d(diag["snsq"], fill_val=0.0),
-                np.asarray(valid_mask, dtype=bool),
-            )
-            _GRID_CACHE[cache_key] = res
-            return res
+    loaded = load_deterministic_step(m_key, syn_dt, int(fxx))
+    if loaded is None:
+        _GRID_CACHE[cache_key] = None
+        return None
 
-    date_str = syn_dt.strftime("%Y-%m-%d %H:00")
-    H = ds_list = None
-    try:
-        for prod in cfg["products"]:
-            H = Herbie(
-                date_str,
-                model=cfg["herbie_model"],
-                product=prod,
-                fxx=fxx,
-                priority=cfg["priorities"],
-                verbose=False,
-            )
-            if getattr(H, "grib", None) is None:
-                continue
-            ds_list = _to_list(H.xarray(VAR_SEARCH_PATTERN, remove_grib=True))
-            for candidate in ds_list:
-                if candidate is None or "latitude" not in candidate or "longitude" not in candidate:
-                    continue
-                try:
-                    diag = compute_snsq_and_diagnostics(candidate)
-                    valid_mask = ~np.ma.getmaskarray(diag["snsq_masked"])
-                    result = (
-                        np.asarray(candidate["latitude"].values, dtype=np.float32),
-                        np.asarray(candidate["longitude"].values, dtype=np.float32),
-                        _sanitize_2d(diag["snsq"], fill_val=0.0),
-                        np.asarray(valid_mask, dtype=bool),
-                    )
-                    _GRID_CACHE[cache_key] = result
-                    return result
-                except Exception:
-                    continue
-    except Exception:
-        pass
-    finally:
-        del ds_list, H
-
-    _GRID_CACHE[cache_key] = None
-    return None
+    lats, lons, diag = loaded
+    valid_mask = (
+        ~np.ma.getmaskarray(diag["snsq_masked"])
+        if "snsq_masked" in diag
+        else np.ones_like(np.asarray(diag["snsq"], dtype=np.float32), dtype=bool)
+    )
+    result = (
+        np.asarray(lats, dtype=np.float32),
+        np.asarray(lons, dtype=np.float32),
+        _sanitize_2d(diag["snsq"], fill_val=0.0),
+        np.asarray(valid_mask, dtype=bool),
+    )
+    _GRID_CACHE[cache_key] = result
+    return result
 
 
 def _det_window_max(
