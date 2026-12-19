@@ -177,6 +177,7 @@ def load_deterministic_step(model_key: str, init_dt: datetime, fxx: int):
 
 def run_deterministic_model(
     model_key: str,
+    explicit_init_dt: datetime | None = None,
     reference_dt: datetime | None = None,
     forecast_hours: list[int] | None = None,
 ) -> dict | None:
@@ -184,8 +185,14 @@ def run_deterministic_model(
     if cfg is None:
         return None
 
-    ref_dt = reference_dt or datetime.now(timezone.utc).replace(tzinfo=None)
-    init_dt = latest_synoptic_dt(ref_dt)
+    if explicit_init_dt is not None:
+        init_dt = explicit_init_dt.replace(tzinfo=None) if explicit_init_dt.tzinfo else explicit_init_dt
+    else:
+        ref_dt = reference_dt or datetime.now(timezone.utc).replace(tzinfo=None)
+        if ref_dt.tzinfo is not None:
+            ref_dt = ref_dt.replace(tzinfo=None)
+        init_dt = latest_synoptic_dt(ref_dt)
+
     max_fxx = int(cfg.get("max_fxx", 84))
     step_hours = int(cfg.get("step_hours", 3))
 
