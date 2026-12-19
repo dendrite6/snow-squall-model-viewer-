@@ -34,37 +34,44 @@ OUTLOOK_NORM = BoundaryNorm(OUTLOOK_BOUNDS, OUTLOOK_CMAP.N)
 MAP_FILL_ALPHA = 0.58
 
 
+def _safe_add_natural_earth(ax, category: str, name: str, scale: str, **kwargs) -> bool:
+    try:
+        feature = cfeature.NaturalEarthFeature(
+            category=category,
+            name=name,
+            scale=scale,
+            facecolor="none",
+        )
+        ax.add_feature(feature, **kwargs)
+        return True
+    except Exception as exc:
+        print(
+            f"[WARN] Skipping Natural Earth {scale}/{category}/{name}: {type(exc).__name__}: {exc}",
+            flush=True,
+        )
+        return False
+
+
 def _add_counties_feature(ax):
+    # Guard against 404/network failures on optional county shapefiles in CI.
     for scale in ("10m", "50m"):
         for name in ("admin_2_counties_lakes", "admin_2_counties"):
-            try:
-                counties = cfeature.NaturalEarthFeature(
-                    category="cultural",
-                    name=name,
-                    scale=scale,
-                    facecolor="none",
-                )
-                ax.add_feature(counties, linewidth=0.35, edgecolor="#64748b", alpha=0.45, zorder=3)
+            if _safe_add_natural_earth(
+                ax,
+                category="cultural",
+                name=name,
+                scale=scale,
+                linewidth=0.35,
+                edgecolor="#64748b",
+                alpha=0.45,
+                zorder=3,
+            ):
                 return
-            except Exception:
-                continue
 
 
 def _add_roads_feature(ax):
-    roads = getattr(cfeature, "ROADS", None)
-    if roads is not None:
-        ax.add_feature(roads, linewidth=0.55, edgecolor="#334155", alpha=0.65, zorder=4)
-        return
-    try:
-        highway = cfeature.NaturalEarthFeature(
-            category="cultural",
-            name="roads",
-            scale="50m",
-            facecolor="none",
-        )
-        ax.add_feature(highway, linewidth=0.55, edgecolor="#334155", alpha=0.65, zorder=4)
-    except Exception:
-        pass
+    # Intentionally skipped: Natural Earth 50m roads frequently 404s on GitHub Actions runners.
+    return
 
 
 def _add_city_labels(ax):
