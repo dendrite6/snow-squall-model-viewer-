@@ -1,371 +1,299 @@
-name: Run Snow Squall Viewer
+name: Snow Squall Model Viewer Pipeline
 
 on:
   schedule:
-    - cron: "0 4,10,16,22 * * *"
+    - cron: '00 4,10,16,22 * * *'
   workflow_dispatch:
     inputs:
-      synoptic_date:
-        description: "Optional YYYY-MM-DD override (defaults to lagged UTC date)"
+      init_time:
+        description: 'Optional synoptic run (YYYY-MM-DD HH:MM), blank = latest synoptic'
         required: false
-        type: string
-      synoptic_cycle:
-        description: "Optional cycle override (00, 06, 12, 18)"
+        default: ''
+      publish_run_id:
+        description: 'Optional existing run ID to republish artifacts without re-running models'
         required: false
-        type: string
+        default: ''
+
+concurrency:
+  group: snsq-viewer-pipeline
+  cancel-in-progress: true
 
 permissions:
   contents: write
 
-concurrency:
-  group: snsq-viewer-${{ github.ref }}
-  cancel-in-progress: false
-
-env:
-  PYTHONUNBUFFERED: "1"
-  MPLBACKEND: "Agg"
-  ALLOW_NE_COUNTY_DOWNLOAD: "0"
-
 jobs:
   deterministic:
+    if: github.event.inputs.publish_run_id == ''
     runs-on: ubuntu-latest
-    env:
-      CARTOPY_DATA_DIR: /tmp/cartopy
-      SNSQ_MAP_DATA_DIR: ${{ github.workspace }}/assets/maps
+    timeout-minutes: 45
     outputs:
-      run_date: ${{ steps.cycle.outputs.run_date }}
-      run_cycle: ${{ steps.cycle.outputs.run_cycle }}
-      is_00z: ${{ steps.cycle.outputs.is_00z }}
+      init_time: ${{ steps.resolve_init.outputs.init_time }}
     steps:
-      - name: Checkout repository (resilient)
-        id: checkout_step
+      - name: Checkout Repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-          persist-credentials: true
-        continue-on-error: true
-
-      - name: Fallback checkout over HTTP/1.1
-        if: steps.checkout_step.outcome == 'failure'
-        shell: bash
-        run: |
-          set -euo pipefail
-          rm -rf .git
-          git init -b main
-          git config http.version HTTP/1.1
-          git config http.postBuffer 524288000
-          git config core.compression 0
-          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
-          for attempt in 1 2 3 4; do
-            echo "Fallback git fetch attempt $attempt..."
-            if git fetch --no-tags --prune --depth=1 origin "${{ github.sha }}"; then
-              git checkout --detach FETCH_HEAD
-              break
-            fi
-            if [ "$attempt" -eq 4 ]; then
-              exit 1
-            fi
-            sleep $((attempt * 5))
-          done
-
-      - name: Verify checked-out commit
-        run: git rev-parse --short HEAD
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
-          cache: "pip"
+          python-version: '3.11'
+          cache: 'pip'
 
-      - name: Install dependencies
+      - name: Cache Cartopy Natural Earth Data
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/cartopy
+          key: cartopy-ne-v2-${{ hashFiles('snsq_viewer/plotting.py', 'snsq_viewer/config.py') }}
+          restore-keys: |
+            cartopy-ne-v2-
+            cartopy-ne-v1-
+
+      - name: Install System Dependencies for Cartopy & eccodes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libeccodes-dev libgeos-dev libproj-dev proj-bin
+
+      - name: Install Python Packages
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Cache Cartopy Natural Earth data
-        id: cartopy-cache
-        uses: actions/cache@v4
-        with:
-          path: /tmp/cartopy
-          key: cartopy-ne-${{ runner.os }}-v1
-          restore-keys: |
-            cartopy-ne-${{ runner.os }}-
-
-      - name: Resolve synoptic cycle (4h lag)
-        id: cycle
+      - name: Resolve Init Time
+        id: resolve_init
+        env:
+          INPUT_INIT_TIME: ${{ github.event.inputs.init_time }}
         run: |
-          set -euo pipefail
-          RUN_DATE="${{ inputs.synoptic_date }}"
-          RUN_CYCLE="${{ inputs.synoptic_cycle }}"
-          LAGGED_DATE="$(date -u -d '4 hours ago' +%Y-%m-%d)"
-          LAGGED_HOUR="$(date -u -d '4 hours ago' +%H)"
-
-          if [ -z "$RUN_DATE" ]; then
-            RUN_DATE="$LAGGED_DATE"
-          fi
-          if [ -z "$RUN_CYCLE" ]; then
-            H=$((10#$LAGGED_HOUR))
-            if [ "$H" -lt 6 ]; then RUN_CYCLE="00"
-            elif [ "$H" -lt 12 ]; then RUN_CYCLE="06"
-            elif [ "$H" -lt 18 ]; then RUN_CYCLE="12"
-            else RUN_CYCLE="18"
-            fi
+          if [ -n "$INPUT_INIT_TIME" ]; then
+            echo "init_time=$INPUT_INIT_TIME" >> "$GITHUB_OUTPUT"
+          else
+            SYN_DT=$(python -u -c "from datetime import datetime, timezone; from snsq_viewer.config import latest_synoptic_dt; dt=latest_synoptic_dt(datetime.now(timezone.utc)); print(f'{dt:%Y-%m-%d %H:%M}')")
+            echo "init_time=$SYN_DT" >> "$GITHUB_OUTPUT"
           fi
 
-          IS_00Z="false"
-          if [ "$RUN_CYCLE" = "00" ]; then
-            IS_00Z="true"
-          fi
-
-          echo "Resolved synoptic cycle: ${RUN_DATE} ${RUN_CYCLE}Z (is_00z=${IS_00Z})"
-          echo "run_date=$RUN_DATE" >> "$GITHUB_OUTPUT"
-          echo "run_cycle=$RUN_CYCLE" >> "$GITHUB_OUTPUT"
-          echo "is_00z=$IS_00Z" >> "$GITHUB_OUTPUT"
-
-      - name: Run deterministic models (HRRR & RRFS)
+      - name: Run Deterministic Models (HRRR & RRFS)
+        env:
+          SNSQ_INIT_TIME: ${{ steps.resolve_init.outputs.init_time }}
+          PYTHONWARNINGS: ignore::FutureWarning,ignore::UserWarning
+          OMP_NUM_THREADS: "2"
+          OPENBLAS_NUM_THREADS: "2"
         run: |
-          mkdir -p staging/deterministic
-          python update_viewer.py \
+          python -u update_viewer.py \
             --stage deterministic \
-            --date "${{ steps.cycle.outputs.run_date }}" \
-            --cycle "${{ steps.cycle.outputs.run_cycle }}" \
-            --out-dir staging/deterministic
+            --init-time "$SNSQ_INIT_TIME" \
+            --manifest-path docs/manifest_det.json
 
-      - name: Upload deterministic artifact
+      - name: Upload Deterministic Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: snsq-deterministic-${{ steps.cycle.outputs.run_date }}-${{ steps.cycle.outputs.run_cycle }}Z
-          path: staging/deterministic
-          if-no-files-found: error
+          name: snsq-deterministic
+          path: |
+            docs/maps/hrrr
+            docs/maps/rrfs
+            docs/manifest_det.json
+          if-no-files-found: warn
 
   refs-ensemble:
+    if: github.event.inputs.publish_run_id == ''
     needs: deterministic
     runs-on: ubuntu-latest
-    env:
-      CARTOPY_DATA_DIR: /tmp/cartopy
-      SNSQ_MAP_DATA_DIR: ${{ github.workspace }}/assets/maps
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        chunk: [0, 1, 2, 3]
+        chunk:
+          - name: win_00_24
+            windows: "0,12"
+          - name: win_36_60
+            windows: "24,36"
     steps:
-      - name: Checkout repository (resilient)
-        id: checkout_step
+      - name: Checkout Repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-          persist-credentials: true
-        continue-on-error: true
-
-      - name: Fallback checkout over HTTP/1.1
-        if: steps.checkout_step.outcome == 'failure'
-        shell: bash
-        run: |
-          set -euo pipefail
-          rm -rf .git
-          git init -b main
-          git config http.version HTTP/1.1
-          git config http.postBuffer 524288000
-          git config core.compression 0
-          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
-          for attempt in 1 2 3 4; do
-            echo "Fallback git fetch attempt $attempt..."
-            if git fetch --no-tags --prune --depth=1 origin "${{ github.sha }}"; then
-              git checkout --detach FETCH_HEAD
-              break
-            fi
-            if [ "$attempt" -eq 4 ]; then
-              exit 1
-            fi
-            sleep $((attempt * 5))
-          done
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
-          cache: "pip"
+          python-version: '3.11'
+          cache: 'pip'
 
-      - name: Install dependencies
+      - name: Cache Cartopy Natural Earth Data
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/cartopy
+          key: cartopy-ne-v2-${{ hashFiles('snsq_viewer/plotting.py', 'snsq_viewer/config.py') }}
+          restore-keys: |
+            cartopy-ne-v2-
+            cartopy-ne-v1-
+
+      - name: Install System Dependencies for Cartopy & eccodes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libeccodes-dev libgeos-dev libproj-dev proj-bin
+
+      - name: Install Python Packages
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Cache Cartopy Natural Earth data
-        uses: actions/cache@v4
-        with:
-          path: /tmp/cartopy
-          key: cartopy-ne-${{ runner.os }}-v1
-          restore-keys: |
-            cartopy-ne-${{ runner.os }}-
-
-      - name: Run REFS ensemble chunk
+      - name: Build 7-Member Ensemble Chunk (${{ matrix.chunk.name }})
+        env:
+          SNSQ_INIT_TIME: ${{ needs.deterministic.outputs.init_time }}
+          WINDOWS: ${{ matrix.chunk.windows }}
+          CHUNK_NAME: ${{ matrix.chunk.name }}
+          PYTHONWARNINGS: ignore::FutureWarning,ignore::UserWarning
+          OMP_NUM_THREADS: "2"
+          OPENBLAS_NUM_THREADS: "2"
         run: |
-          mkdir -p staging/refs-chunk-${{ matrix.chunk }}
-          python update_viewer.py \
-            --stage refs-ensemble \
-            --chunk "${{ matrix.chunk }}" \
-            --date "${{ needs.deterministic.outputs.run_date }}" \
-            --cycle "${{ needs.deterministic.outputs.run_cycle }}" \
-            --out-dir "staging/refs-chunk-${{ matrix.chunk }}"
+          python -u update_viewer.py \
+            --stage ensemble \
+            --init-time "$SNSQ_INIT_TIME" \
+            --windows "$WINDOWS" \
+            --include-deterministic \
+            --manifest-path "docs/manifest_${CHUNK_NAME}.json"
 
-      - name: Upload REFS chunk artifact
+      - name: Upload Ensemble Chunk Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: snsq-refs-chunk-${{ matrix.chunk }}
-          path: staging/refs-chunk-${{ matrix.chunk }}
+          name: snsq-ensemble-${{ matrix.chunk.name }}
+          path: |
+            docs/maps/refs_ensemble
+            docs/manifest_${{ matrix.chunk.name }}.json
           if-no-files-found: warn
 
-  outlook-00z:
+  outlook:
+    if: github.event.inputs.publish_run_id == '' && endsWith(needs.deterministic.outputs.init_time, '00:00')
     needs: deterministic
-    if: ${{ needs.deterministic.outputs.is_00z == 'true' }}
     runs-on: ubuntu-latest
-    env:
-      CARTOPY_DATA_DIR: /tmp/cartopy
-      SNSQ_MAP_DATA_DIR: ${{ github.workspace }}/assets/maps
+    timeout-minutes: 60
     steps:
-      - name: Checkout repository (resilient)
-        id: checkout_step
+      - name: Checkout Repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-          persist-credentials: true
-        continue-on-error: true
-
-      - name: Fallback checkout over HTTP/1.1
-        if: steps.checkout_step.outcome == 'failure'
-        shell: bash
-        run: |
-          set -euo pipefail
-          rm -rf .git
-          git init -b main
-          git config http.version HTTP/1.1
-          git config http.postBuffer 524288000
-          git config core.compression 0
-          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
-          for attempt in 1 2 3 4; do
-            echo "Fallback git fetch attempt $attempt..."
-            if git fetch --no-tags --prune --depth=1 origin "${{ github.sha }}"; then
-              git checkout --detach FETCH_HEAD
-              break
-            fi
-            if [ "$attempt" -eq 4 ]; then
-              exit 1
-            fi
-            sleep $((attempt * 5))
-          done
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
-          cache: "pip"
+          python-version: '3.11'
+          cache: 'pip'
 
-      - name: Install dependencies
+      - name: Cache Cartopy Natural Earth Data
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/cartopy
+          key: cartopy-ne-v2-${{ hashFiles('snsq_viewer/plotting.py', 'snsq_viewer/config.py') }}
+          restore-keys: |
+            cartopy-ne-v2-
+            cartopy-ne-v1-
+
+      - name: Install System Dependencies for Cartopy & eccodes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libeccodes-dev libgeos-dev libproj-dev proj-bin
+
+      - name: Install Python Packages
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Cache Cartopy Natural Earth data
-        uses: actions/cache@v4
-        with:
-          path: /tmp/cartopy
-          key: cartopy-ne-${{ runner.os }}-v1
-          restore-keys: |
-            cartopy-ne-${{ runner.os }}-
-
-      - name: Generate 00Z Day 1 & Day 2 Snow Squall Outlook
+      - name: Build 00Z Snow Squall Outlooks
+        env:
+          SNSQ_INIT_TIME: ${{ needs.deterministic.outputs.init_time }}
+          PYTHONWARNINGS: ignore::FutureWarning,ignore::UserWarning
+          OMP_NUM_THREADS: "2"
+          OPENBLAS_NUM_THREADS: "2"
         run: |
-          mkdir -p staging/outlook-00z
-          python update_viewer.py \
-            --stage outlook-00z \
-            --date "${{ needs.deterministic.outputs.run_date }}" \
-            --cycle "${{ needs.deterministic.outputs.run_cycle }}" \
-            --out-dir staging/outlook-00z
+          python -u update_viewer.py \
+            --stage outlook \
+            --init-time "$SNSQ_INIT_TIME" \
+            --include-deterministic \
+            --manifest-path docs/manifest_outlook.json
 
-      - name: Upload 00Z outlook artifact
+      - name: Upload Outlook Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: snsq-outlook-00z
-          path: staging/outlook-00z
+          name: snsq-outlook
+          path: |
+            docs/maps/outlook
+            docs/manifest_outlook.json
           if-no-files-found: warn
 
   publish:
-    needs: [deterministic, refs-ensemble, outlook-00z]
-    if: ${{ always() && needs.deterministic.result == 'success' }}
+    if: always() && (github.event.inputs.publish_run_id != '' || (needs.deterministic.result == 'success' && needs.refs-ensemble.result == 'success' && (needs.outlook.result == 'success' || needs.outlook.result == 'skipped')))
+    needs: [deterministic, refs-ensemble, outlook]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - name: Checkout repository (resilient)
-        id: checkout_step
+      - name: Checkout Repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-          persist-credentials: true
-        continue-on-error: true
-
-      - name: Fallback checkout over HTTP/1.1
-        if: steps.checkout_step.outcome == 'failure'
-        shell: bash
-        run: |
-          set -euo pipefail
-          rm -rf .git
-          git init -b main
-          git config http.version HTTP/1.1
-          git config http.postBuffer 524288000
-          git config core.compression 0
-          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
-          for attempt in 1 2 3 4; do
-            echo "Fallback git fetch attempt $attempt..."
-            if git fetch --no-tags --prune --depth=1 origin "${{ github.sha }}"; then
-              git checkout --detach FETCH_HEAD
-              break
-            fi
-            if [ "$attempt" -eq 4 ]; then
-              exit 1
-            fi
-            sleep $((attempt * 5))
-          done
-
-      - name: Configure Git HTTP/1.1 for large map commits
-        run: |
-          git config http.version HTTP/1.1
-          git config http.postBuffer 524288000
-          git config core.compression 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
-          cache: "pip"
+          python-version: '3.11'
+          cache: 'pip'
 
-      - name: Install dependencies
+      - name: Install Python Packages
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Download all staging artifacts
+      - name: Download All Map Artifacts (Current Run)
+        if: github.event.inputs.publish_run_id == ''
         uses: actions/download-artifact@v4
         with:
-          path: artifacts
+          path: _artifacts
           merge-multiple: false
 
-      - name: Restore artifacts and merge manifest
-        run: |
-          mkdir -p docs/maps
-          python update_viewer.py \
-            --stage publish \
-            --artifacts-dir artifacts \
-            --out-dir docs/maps
+      - name: Download All Map Artifacts (Existing Run ID)
+        if: github.event.inputs.publish_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          path: _artifacts
+          merge-multiple: false
+          run-id: ${{ github.event.inputs.publish_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Stage and commit maps and manifest
+      - name: Restore Maps & Stage Partial Manifests
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -rf docs/maps/_staged _merge_inputs
+          mkdir -p docs/maps _merge_inputs
+          for art_dir in _artifacts/*; do
+            [ -d "$art_dir" ] || continue
+            echo "Inspecting artifact: $art_dir"
+            for m in hrrr rrfs refs_ensemble outlook; do
+              if [ -d "$art_dir/$m" ]; then
+                mkdir -p "docs/maps/$m"
+                cp -r "$art_dir/$m/." "docs/maps/$m/"
+              elif [ -d "$art_dir/docs/maps/$m" ]; then
+                mkdir -p "docs/maps/$m"
+                cp -r "$art_dir/docs/maps/$m/." "docs/maps/$m/"
+              elif [ -d "$art_dir/maps/$m" ]; then
+                mkdir -p "docs/maps/$m"
+                cp -r "$art_dir/maps/$m/." "docs/maps/$m/"
+              fi
+            done
+            find "$art_dir" -maxdepth 4 -name 'manifest_*.json' -exec cp -f {} _merge_inputs/ \;
+          done
+          echo "PNG count in docs/maps: $(find docs/maps -name '*.png' | wc -l)"
+          find docs/maps -maxdepth 3 -type d
+
+      - name: Merge Manifests
+        run: |
+          python -u update_viewer.py \
+            --merge-manifests "_merge_inputs/manifest_*.json" \
+            --manifest-path docs/manifest.json
+
+      - name: Commit and Push Updated Viewer Assets
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git status --ignored --short docs/maps || true
           git add -f docs/maps
-          if git diff --cached --quiet; then
-            echo "No changes to docs/maps to publish."
-          else
-            git commit -m "Update snow squall maps (${{ needs.deterministic.outputs.run_date }} ${{ needs.deterministic.outputs.run_cycle }}Z)"
-            git pull --rebase --autostash origin main || true
-            git push origin HEAD:main
+          git add docs/manifest.json
+          [ -f docs/index.html ] && git add docs/index.html || true
+          git diff --staged --stat
+          if ! git diff --staged --quiet; then
+            git commit -m "Update Snow Squall Model Viewer maps [$(date -u +'%Y-%m-%d %H:%M UTC')]"
+            git pull --rebase --autostash origin "$(git rev-parse --abbrev-ref HEAD)"
+            git push
           fi
