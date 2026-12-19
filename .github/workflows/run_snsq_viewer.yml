@@ -1,569 +1,301 @@
-
+run_snsq_viewer (3).yml
 100%
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Snow Squall Model Viewer</title>
-  <style>
-    :root {
-      --bg: #0f172a;
-      --panel: #1e293b;
-      --panel-2: #0b1220;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --accent: #38bdf8;
-      --border: #334155;
-    }
-
-    * {
-      box-sizing: border-box;
-    }
-
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.45;
-    }
-
-    header {
-      padding: 14px 20px;
-      background: var(--panel-2);
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-    }
-
-    header h1 {
-      margin: 0;
-      font-size: 1.2rem;
-    }
-
-    .meta {
-      font-size: 0.85rem;
-      color: var(--muted);
-    }
-
-    .container {
-      max-width: 1440px;
-      margin: 0 auto;
-      padding: 16px 20px 32px;
-    }
-
-    .controls {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 14px;
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-      gap: 12px;
-      margin-bottom: 14px;
-    }
-
-    .control-group {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-
-    label {
-      font-size: 0.78rem;
-      color: var(--muted);
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-    }
-
-    select, button {
-      background: var(--panel-2);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 7px;
-      padding: 8px 10px;
-      font-size: 0.92rem;
-    }
-
-    button {
-      cursor: pointer;
-      font-weight: 600;
-    }
-
-    button:hover:not(:disabled) {
-      border-color: var(--accent);
-    }
-
-    button:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-
-    .time-scrubber {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 14px 16px;
-      margin-bottom: 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    .scrubber-top {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .scrubber-title {
-      font-weight: 700;
-      font-size: 0.98rem;
-    }
-
-    .scrubber-readout {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 0.9rem;
-      color: var(--accent);
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      padding: 4px 10px;
-      border-radius: 6px;
-    }
-
-    .scrubber-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    input[type="range"] {
-      flex: 1;
-      accent-color: var(--accent);
-      height: 8px;
-      cursor: pointer;
-    }
-
-    .presets {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 14px;
-      align-items: center;
-    }
-
-    .presets span {
-      font-size: 0.8rem;
-      color: var(--muted);
-      font-weight: 600;
-      margin-right: 4px;
-    }
-
-    .preset-btn.active {
-      background: var(--accent);
-      color: #082f49;
-      border-color: var(--accent);
-    }
-
-    .viewport-wrap {
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      overflow: hidden;
-      position: relative;
-      height: 74vh;
-      min-height: 460px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .viewport {
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      position: relative;
-      cursor: grab;
-      touch-action: none;
-    }
-
-    .viewport.dragging {
-      cursor: grabbing;
-    }
-
-    .viewport img {
-      transform-origin: center center;
-      max-width: 100%;
-      max-height: 100%;
-      user-select: none;
-      -webkit-user-drag: none;
-      display: block;
-      margin: auto;
-    }
-
-    .empty-msg {
-      padding: 24px;
-      text-align: center;
-      color: var(--muted);
-      max-width: 540px;
-    }
-
-    .info-grid {
-      margin-top: 16px;
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-      gap: 14px;
-    }
-
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 14px;
-    }
-
-    .card h2 {
-      margin: 0 0 8px;
-      font-size: 1rem;
-    }
-
-    .card p, .card li {
-      font-size: 0.9rem;
-      color: #cbd5e1;
-    }
-
-    .card ul {
-      margin: 6px 0 0;
-      padding-left: 18px;
-    }
-  </style>
-</head>
-<body>
-  <header>
-    <div>
-      <h1>Snow Squall Model Viewer</h1>
-      <div class="meta" id="manifestMeta">Loading manifest...</div>
-    </div>
-    <div class="meta">Tip: Drag to pan, scroll wheel or buttons to zoom, Left/Right arrows or scrollbar to step time</div>
-  </header>
-
-  <main class="container">
-    <section class="controls">
-      <div class="control-group">
-        <label for="modelSelect">Model / Ensemble</label>
-        <select id="modelSelect"></select>
-      </div>
-      <div class="control-group">
-        <label for="runSelect">Initialization Run</label>
-        <select id="runSelect"></select>
-      </div>
-      <div class="control-group">
-        <label for="categorySelect">Product / Window</label>
-        <select id="categorySelect"></select>
-      </div>
-      <div class="control-group">
-        <label>Zoom &amp; View</label>
-        <div style="display:flex; gap:6px;">
-          <button type="button" id="zoomInBtn">+</button>
-          <button type="button" id="zoomOutBtn">−</button>
-          <button type="button" id="resetViewBtn">Reset</button>
-        </div>
-      </div>
-    </section>
-
-    <section class="time-scrubber">
-      <div class="scrubber-top">
-        <div class="scrubber-title">Time Scrollbar (Step Forward / Backward)</div>
-        <div class="scrubber-readout" id="timeReadout">Step 0 / 0</div>
-      </div>
-      <div class="scrubber-row">
-        <button type="button" id="prevStepBtn" title="Previous time step (Left Arrow)">◀ Prev</button>
-        <input type="range" id="timeSlider" min="0" max="0" step="1" value="0" aria-label="Forecast time scrubber" />
-        <button type="button" id="nextStepBtn" title="Next time step (Right Arrow)">Next ▶</button>
-      </div>
-    </section>
-
-    <div class="presets">
-      <span>Regional Preset:</span>
-      <button type="button" class="preset-btn active" data-scale="1" data-x="0" data-y="0">Full Domain</button>
-      <button type="button" class="preset-btn" data-scale="2.1" data-x="-140" data-y="-35">Great Lakes &amp; Midwest</button>
-      <button type="button" class="preset-btn" data-scale="2.4" data-x="-240" data-y="-40">Northeast &amp; Appalachians</button>
-      <button type="button" class="preset-btn" data-scale="2.0" data-x="150" data-y="-25">Rockies &amp; Northern Plains</button>
-    </div>
-
-    <section class="viewport-wrap">
-      <div class="viewport" id="viewport">
-        <img id="mapImage" alt="Snow Squall Model Map" style="display:none;" />
-        <div class="empty-msg" id="emptyMsg">No map available for the current selection.</div>
-      </div>
-    </section>
-
-    <section class="info-grid">
-      <div class="card">
-        <h2>Snow Squall Parameter (SNSQ)</h2>
-        <p>
-          Combines 0–2 km mean relative humidity (RH &ge; 60% threshold), 0–2 km potential instability
-          (&Delta;&theta;<sub>e</sub> = &theta;<sub>e,upper</sub> &minus; &theta;<sub>e,sfc</sub>), and 0–2 km mean wind speed,
-          filtered for 2 m wet-bulb temperature &le; 1&deg;C and surface temperature &le; 1.5&deg;C.
-          MSLP (hPa) contours appear on hourly deterministic maps.
-        </p>
-      </div>
-      <div class="card">
-        <h2>Ensemble &amp; Time Controls</h2>
-        <ul>
-          <li><strong>Deterministic &amp; Composites:</strong> Hourly HRRR (0–48h) and RRFS (0–84h) SNSQ + MSLP maps, 24-hr max composites, and full-runtime max composites.</li>
-          <li><strong>REFS 24-hr Ensemble:</strong> Ensemble mean, max, and exceedance probabilities (&gt;0.5, &gt;1.0, &gt;2.0, &gt;3.0, &gt;5.0) stepped every 12 hours up to +60 hours.</li>
-        </ul>
-      </div>
-    </section>
-  </main>
-
-  <script>
-    const state = {
-      maps: [],
-      scale: 1,
-      panX: 0,
-      panY: 0,
-      isDragging: false,
-      startX: 0,
-      startY: 0
-    };
-
-    const el = {
-      manifestMeta: document.getElementById("manifestMeta"),
-      modelSelect: document.getElementById("modelSelect"),
-      runSelect: document.getElementById("runSelect"),
-      categorySelect: document.getElementById("categorySelect"),
-      timeSlider: document.getElementById("timeSlider"),
-      prevStepBtn: document.getElementById("prevStepBtn"),
-      nextStepBtn: document.getElementById("nextStepBtn"),
-      timeReadout: document.getElementById("timeReadout"),
-      mapImage: document.getElementById("mapImage"),
-      emptyMsg: document.getElementById("emptyMsg"),
-      viewport: document.getElementById("viewport"),
-      zoomInBtn: document.getElementById("zoomInBtn"),
-      zoomOutBtn: document.getElementById("zoomOutBtn"),
-      resetViewBtn: document.getElementById("resetViewBtn")
-    };
-
-    function parseMapPath(relPath) {
-      const clean = relPath.replace(/^\/+/, "");
-      const parts = clean.split("/");
-      const filename = parts[parts.length - 1] || clean;
-      const model = parts[1] || "other";
-      const runDir = parts[2] || "default";
-      const subDir = parts.length >= 5 ? parts[3] : "composite";
-
-      let category = subDir;
-      if (model === "refs_ensemble") {
-        if (filename.includes("_mean_")) category = "24hr_mean";
-        else if (filename.includes("_max_")) category = "24hr_max";
-        else if (filename.includes("_prob_gt_")) {
-          const m = filename.match(/prob_gt_([0-9p]+)/);
-          category = m ? `prob_gt_${m[1].replace("p", ".")}` : "probability";
-        }
-      }
-
-      let sortHour = 9999;
-      const winMatch = filename.match(/f(\d{3})_f(\d{3})/i) || subDir.match(/f(\d{3})_f(\d{3})/i);
-      const stepMatch = filename.match(/_f(\d{3})\.png$/i);
-      if (winMatch) {
-        sortHour = parseInt(winMatch[1], 10);
-      } else if (stepMatch) {
-        sortHour = parseInt(stepMatch[1], 10);
-      } else if (filename.includes("full")) {
-        sortHour = 9990;
-      }
-
-      let label = filename.replace(/\.png$/i, "");
-      if (winMatch) {
-        label = `+${parseInt(winMatch[1], 10)}h to +${parseInt(winMatch[2], 10)}h (${filename})`;
-      } else if (stepMatch) {
-        label = `F${parseInt(stepMatch[1], 10)} (${filename})`;
-      }
-
-      return { relPath: clean, model, runDir, category, sortHour, label };
-    }
-
-    function applyTransform() {
-      el.mapImage.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.scale})`;
-    }
-
-    function setZoom(newScale, resetPan = false) {
-      state.scale = Math.max(1, Math.min(6, Number(newScale.toFixed(2))));
-      if (resetPan || state.scale === 1) {
-        state.panX = 0;
-        state.panY = 0;
-      }
-      applyTransform();
-    }
-
-    function getFilteredMaps() {
-      const m = el.modelSelect.value;
-      const r = el.runSelect.value;
-      const c = el.categorySelect.value;
-      return state.maps
-        .filter((item) => (!m || item.model === m) && (!r || item.runDir === r) && (!c || item.category === c))
-        .sort((a, b) => a.sortHour - b.sortHour || a.relPath.localeCompare(b.relPath));
-    }
-
-    function populateRuns() {
-      const m = el.modelSelect.value;
-      const runs = [...new Set(state.maps.filter((x) => !m || x.model === m).map((x) => x.runDir))].sort().reverse();
-      const prev = el.runSelect.value;
-      el.runSelect.innerHTML = runs.map((r) => `<option value="${r}">${r}</option>`).join("");
-      if (runs.includes(prev)) el.runSelect.value = prev;
-      populateCategories();
-    }
-
-    function populateCategories() {
-      const m = el.modelSelect.value;
-      const r = el.runSelect.value;
-      const cats = [
-        ...new Set(
-          state.maps
-            .filter((x) => (!m || x.model === m) && (!r || x.runDir === r))
-            .map((x) => x.category)
-        )
-      ];
-      const prev = el.categorySelect.value;
-      el.categorySelect.innerHTML = cats.map((c) => `<option value="${c}">${c}</option>`).join("");
-      if (cats.includes(prev)) el.categorySelect.value = prev;
-      syncSliderToFiltered();
-    }
-
-    function syncSliderToFiltered() {
-      const list = getFilteredMaps();
-      if (!list.length) {
-        el.timeSlider.min = 0;
-        el.timeSlider.max = 0;
-        el.timeSlider.value = 0;
-        el.prevStepBtn.disabled = true;
-        el.nextStepBtn.disabled = true;
-        el.timeReadout.textContent = "Step 0 / 0";
-        el.mapImage.style.display = "none";
-        el.emptyMsg.style.display = "block";
-        return;
-      }
-
-      el.timeSlider.min = 0;
-      el.timeSlider.max = list.length - 1;
-      const idx = Math.min(parseInt(el.timeSlider.value || "0", 10), list.length - 1);
-      el.timeSlider.value = idx;
-      renderStep(idx);
-    }
-
-    function renderStep(idx) {
-      const list = getFilteredMaps();
-      if (!list.length) return;
-      const clamped = Math.max(0, Math.min(list.length - 1, idx));
-      el.timeSlider.value = clamped;
-      el.prevStepBtn.disabled = clamped <= 0;
-      el.nextStepBtn.disabled = clamped >= list.length - 1;
-
-      const item = list[clamped];
-      el.timeReadout.textContent = `Step ${clamped + 1} / ${list.length} — ${item.label}`;
-      el.emptyMsg.style.display = "none";
-      el.mapImage.style.display = "block";
-      el.mapImage.src = item.relPath;
-    }
-
-    function stepBy(delta) {
-      const current = parseInt(el.timeSlider.value || "0", 10);
-      renderStep(current + delta);
-    }
-
-    el.modelSelect.addEventListener("change", populateRuns);
-    el.runSelect.addEventListener("change", populateCategories);
-    el.categorySelect.addEventListener("change", syncSliderToFiltered);
-    el.timeSlider.addEventListener("input", () => renderStep(parseInt(el.timeSlider.value, 10)));
-    el.prevStepBtn.addEventListener("click", () => stepBy(-1));
-    el.nextStepBtn.addEventListener("click", () => stepBy(1));
-
-    document.addEventListener("keydown", (e) => {
-      if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
-      if (e.key === "ArrowLeft") stepBy(-1);
-      if (e.key === "ArrowRight") stepBy(1);
-    });
-
-    el.zoomInBtn.addEventListener("click", () => setZoom(state.scale + 0.35));
-    el.zoomOutBtn.addEventListener("click", () => setZoom(state.scale - 0.35));
-    el.resetViewBtn.addEventListener("click", () => {
-      document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("active"));
-      document.querySelector('.preset-btn[data-scale="1"]')?.classList.add("active");
-      setZoom(1, true);
-    });
-
-    el.viewport.addEventListener("wheel", (e) => {
-      e.preventDefault();
-      setZoom(state.scale + (e.deltaY < 0 ? 0.25 : -0.25));
-    }, { passive: false });
-
-    el.viewport.addEventListener("mousedown", (e) => {
-      if (state.scale <= 1) return;
-      state.isDragging = true;
-      state.startX = e.clientX - state.panX;
-      state.startY = e.clientY - state.panY;
-      el.viewport.classList.add("dragging");
-    });
-
-    window.addEventListener("mousemove", (e) => {
-      if (!state.isDragging) return;
-      state.panX = e.clientX - state.startX;
-      state.panY = e.clientY - state.startY;
-      applyTransform();
-    });
-
-    window.addEventListener("mouseup", () => {
-      state.isDragging = false;
-      el.viewport.classList.remove("dragging");
-    });
-
-    document.querySelectorAll(".preset-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        state.scale = parseFloat(btn.dataset.scale || "1");
-        state.panX = parseFloat(btn.dataset.x || "0");
-        state.panY = parseFloat(btn.dataset.y || "0");
-        applyTransform();
-      });
-    });
-
-    async function init() {
-      try {
-        const res = await fetch("manifest.json", { cache: "no-store" });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        const rawMaps = Array.isArray(data.maps) ? data.maps : [];
-        state.maps = rawMaps.map(parseMapPath);
-
-        el.manifestMeta.textContent =
-          `Updated: ${data.updated_utc || "N/A"} | Synoptic Ref: ${data.synoptic_reference_utc || "N/A"} | Maps: ${state.maps.length}`;
-
-        const preferredOrder = ["refs_ensemble", "hrrr", "rrfs"];
-        const models = [...new Set(state.maps.map((x) => x.model))].sort((a, b) => {
-          const ia = preferredOrder.indexOf(a);
-          const ib = preferredOrder.indexOf(b);
-          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a.localeCompare(b);
-        });
-
-        el.modelSelect.innerHTML = models.map((m) => `<option value="${m}">${m.toUpperCase()}</option>`).join("");
-        populateRuns();
-      } catch (err) {
-        el.manifestMeta.textContent = `Could not load manifest.json (${err.message})`;
-        el.emptyMsg.textContent = "manifest.json was not found or could not be loaded. Run the pipeline workflow to generate docs/manifest.json.";
-      }
-    }
-
-    init();
-  </script>
-</body>
-</html>
+name: Snow Squall Model Viewer Pipeline
+
+on:
+  schedule:
+    - cron: '00 4,10,16,22 * * *'
+  workflow_dispatch:
+    inputs:
+      init_time:
+        description: 'Optional synoptic run (YYYY-MM-DD HH:MM), blank = latest synoptic'
+        required: false
+        default: ''
+      publish_run_id:
+        description: 'Optional existing run ID to republish artifacts without re-running models'
+        required: false
+        default: ''
+
+concurrency:
+  group: snsq-viewer-pipeline
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  deterministic:
+    if: github.event.inputs.publish_run_id == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      init_time: ${{ steps.resolve_init.outputs.init_time }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Cache Cartopy Natural Earth Data
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/cartopy
+          key: cartopy-ne-v2-${{ hashFiles('snsq_viewer/plotting.py', 'snsq_viewer/config.py') }}
+          restore-keys: |
+            cartopy-ne-v2-
+            cartopy-ne-v1-
+
+      - name: Install System Dependencies for Cartopy & eccodes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libeccodes-dev libgeos-dev libproj-dev proj-bin
+
+      - name: Install Python Packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Resolve Init Time
+        id: resolve_init
+        env:
+          INPUT_INIT_TIME: ${{ github.event.inputs.init_time }}
+        run: |
+          if [ -n "$INPUT_INIT_TIME" ]; then
+            echo "init_time=$INPUT_INIT_TIME" >> "$GITHUB_OUTPUT"
+          else
+            SYN_DT=$(python -u -c "from datetime import datetime, timezone; from snsq_viewer.config import latest_synoptic_dt; dt=latest_synoptic_dt(datetime.now(timezone.utc)); print(f'{dt:%Y-%m-%d %H:%M}')")
+            echo "init_time=$SYN_DT" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run Deterministic Models (HRRR & RRFS)
+        env:
+          SNSQ_INIT_TIME: ${{ steps.resolve_init.outputs.init_time }}
+          PYTHONWARNINGS: ignore::FutureWarning,ignore::UserWarning
+          OMP_NUM_THREADS: "2"
+          OPENBLAS_NUM_THREADS: "2"
+        run: |
+          python -u update_viewer.py \
+            --stage deterministic \
+            --init-time "$SNSQ_INIT_TIME" \
+            --manifest-path docs/manifest_det.json
+
+      - name: Upload Deterministic Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: snsq-deterministic
+          path: |
+            docs/maps/hrrr
+            docs/maps/rrfs
+            docs/manifest_det.json
+          if-no-files-found: warn
+
+  refs-ensemble:
+    if: github.event.inputs.publish_run_id == ''
+    needs: deterministic
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk:
+          - name: win_00_24
+            windows: "0,12"
+          - name: win_36_60
+            windows: "24,36"
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Cache Cartopy Natural Earth Data
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/cartopy
+          key: cartopy-ne-v2-${{ hashFiles('snsq_viewer/plotting.py', 'snsq_viewer/config.py') }}
+          restore-keys: |
+            cartopy-ne-v2-
+            cartopy-ne-v1-
+
+      - name: Install System Dependencies for Cartopy & eccodes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libeccodes-dev libgeos-dev libproj-dev proj-bin
+
+      - name: Install Python Packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Build 7-Member Ensemble Chunk (${{ matrix.chunk.name }})
+        env:
+          SNSQ_INIT_TIME: ${{ needs.deterministic.outputs.init_time }}
+          WINDOWS: ${{ matrix.chunk.windows }}
+          CHUNK_NAME: ${{ matrix.chunk.name }}
+          PYTHONWARNINGS: ignore::FutureWarning,ignore::UserWarning
+          OMP_NUM_THREADS: "2"
+          OPENBLAS_NUM_THREADS: "2"
+        run: |
+          python -u update_viewer.py \
+            --stage ensemble \
+            --init-time "$SNSQ_INIT_TIME" \
+            --windows "$WINDOWS" \
+            --include-deterministic \
+            --manifest-path "docs/manifest_${CHUNK_NAME}.json"
+
+      - name: Upload Ensemble Chunk Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: snsq-ensemble-${{ matrix.chunk.name }}
+          path: |
+            docs/maps/refs_ensemble
+            docs/manifest_${{ matrix.chunk.name }}.json
+          if-no-files-found: warn
+
+  outlook:
+    if: github.event.inputs.publish_run_id == '' && endsWith(needs.deterministic.outputs.init_time, '00:00')
+    needs: deterministic
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Cache Cartopy Natural Earth Data
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/cartopy
+          key: cartopy-ne-v2-${{ hashFiles('snsq_viewer/plotting.py', 'snsq_viewer/config.py') }}
+          restore-keys: |
+            cartopy-ne-v2-
+            cartopy-ne-v1-
+
+      - name: Install System Dependencies for Cartopy & eccodes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libeccodes-dev libgeos-dev libproj-dev proj-bin
+
+      - name: Install Python Packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Build 00Z Snow Squall Outlooks
+        env:
+          SNSQ_INIT_TIME: ${{ needs.deterministic.outputs.init_time }}
+          PYTHONWARNINGS: ignore::FutureWarning,ignore::UserWarning
+          OMP_NUM_THREADS: "2"
+          OPENBLAS_NUM_THREADS: "2"
+        run: |
+          python -u update_viewer.py \
+            --stage outlook \
+            --init-time "$SNSQ_INIT_TIME" \
+            --include-deterministic \
+            --manifest-path docs/manifest_outlook.json
+
+      - name: Upload Outlook Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: snsq-outlook
+          path: |
+            docs/maps/outlook
+            docs/manifest_outlook.json
+          if-no-files-found: warn
+
+  publish:
+    if: always() && (github.event.inputs.publish_run_id != '' || (needs.deterministic.result == 'success' && needs.refs-ensemble.result == 'success' && (needs.outlook.result == 'success' || needs.outlook.result == 'skipped')))
+    needs: [deterministic, refs-ensemble, outlook]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install Python Packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Download All Map Artifacts (Current Run)
+        if: github.event.inputs.publish_run_id == ''
+        uses: actions/download-artifact@v4
+        with:
+          path: _artifacts
+          merge-multiple: false
+
+      - name: Download All Map Artifacts (Existing Run ID)
+        if: github.event.inputs.publish_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          path: _artifacts
+          merge-multiple: false
+          run-id: ${{ github.event.inputs.publish_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Restore Maps & Stage Partial Manifests
+        run: |
+          rm -rf docs/maps/_staged _merge_inputs
+          mkdir -p docs/maps _merge_inputs
+          for art_dir in _artifacts/*; do
+            [ -d "$art_dir" ] || continue
+            echo "Inspecting artifact: $art_dir"
+            for m in hrrr rrfs refs_ensemble outlook; do
+              if [ -d "$art_dir/$m" ]; then
+                mkdir -p "docs/maps/$m"
+                cp -r "$art_dir/$m/." "docs/maps/$m/"
+              elif [ -d "$art_dir/docs/maps/$m" ]; then
+                mkdir -p "docs/maps/$m"
+                cp -r "$art_dir/docs/maps/$m/." "docs/maps/$m/"
+              elif [ -d "$art_dir/maps/$m" ]; then
+                mkdir -p "docs/maps/$m"
+                cp -r "$art_dir/maps/$m/." "docs/maps/$m/"
+              fi
+            done
+            find "$art_dir" -maxdepth 4 -name 'manifest_*.json' -exec cp -f {} _merge_inputs/ \;
+          done
+          echo "PNG count in docs/maps: $(find docs/maps -name '*.png' | wc -l)"
+          find docs/maps -maxdepth 3 -type d
+
+      - name: Merge Manifests
+        run: |
+          python -u update_viewer.py \
+            --merge-manifests "_merge_inputs/manifest_*.json" \
+            --manifest-path docs/manifest.json
+
+      - name: Commit and Push Updated Viewer Assets
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git status --ignored --short docs/maps || true
+          git add -f docs/maps
+          git add docs/manifest.json
+          [ -f docs/index.html ] && git add docs/index.html || true
+          git diff --staged --stat
+          if ! git diff --staged --quiet; then
+            git commit -m "Update Snow Squall Model Viewer maps [$(date -u +'%Y-%m-%d %H:%M UTC')]"
+            git pull --rebase --autostash origin "$(git rev-parse --abbrev-ref HEAD)"
+            git push
+          fi
