@@ -1,6 +1,6 @@
 {
-  "updated_at": "2026-12-19T04:39:06.156495+00:00",
-  "entry_count": 47,
+  "updated_at": "2026-12-19T10:31:55.399580+00:00",
+  "entry_count": 62,
   "entries": [
     {
       "run_cycle": "2026-12-18T12Z",
@@ -423,6 +423,141 @@
       "fhr": 48,
       "kind": "day2_outlook",
       "path": "outlooks/20261219_00Z/day2_outlook_00z.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T06Z",
+      "valid_time": "2026-12-19T06Z",
+      "model": "HRRR",
+      "fhr": 0,
+      "kind": "deterministic_snsq",
+      "path": "deterministic/20261219_06Z/hrrr_snsq_f000.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T06Z",
+      "valid_time": "2026-12-19T18Z",
+      "model": "HRRR",
+      "fhr": 12,
+      "kind": "deterministic_snsq",
+      "path": "deterministic/20261219_06Z/hrrr_snsq_f012.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T06Z",
+      "valid_time": "2026-12-20T06Z",
+      "model": "HRRR",
+      "fhr": 24,
+      "kind": "deterministic_snsq",
+      "path": "deterministic/20261219_06Z/hrrr_snsq_f024.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T06Z",
+      "valid_time": "2026-12-20T18Z",
+      "model": "HRRR",
+      "fhr": 36,
+      "kind": "deterministic_snsq",
+      "path": "deterministic/20261219_06Z/hrrr_snsq_f036.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T06Z",
+      "valid_time": "2026-12-21T06Z",
+      "model": "HRRR",
+      "fhr": 48,
+      "kind": "deterministic_snsq",
+      "path": "deterministic/20261219_06Z/hrrr_snsq_f048.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T06Z",
+      "valid_time": "2026-12-19T06Z",
+      "model": "RRFS",
+      "fhr": 0,
+      "kind": "deterministic_snsq",
+      "path": "deterministic/20261219_06Z/rrfs_snsq_f000.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T06Z",
+      "valid_time": "2026-12-19T18Z",
+      "model": "RRFS",
+      "fhr": 12,
+      "kind": "deterministic_snsq",
+      "path": "deterministic/20261219_06Z/rrfs_snsq_f012.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T06Z",
+      "valid_time": "2026-12-20T06Z",
+      "model": "RRFS",
+      "fhr": 24,
+      "kind": "deterministic_snsq",
+      "path": "deterministic/20261219_06Z/rrfs_snsq_f024.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T06Z",
+      "valid_time": "2026-12-20T18Z",
+      "model": "RRFS",
+      "fhr": 36,
+      "kind": "deterministic_snsq",
+      "path": "deterministic/20261219_06Z/rrfs_snsq_f036.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T06Z",
+      "valid_time": "2026-12-21T06Z",
+      "model": "RRFS",
+      "fhr": 48,
+      "kind": "deterministic_snsq",
+      "path": "deterministic/20261219_06Z/rrfs_snsq_f048.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T06Z",
+      "valid_time": "2026-12-19T06Z",
+      "model": "REFS_7MEM",
+      "fhr": 0,
+      "kind": "ensemble_prob",
+      "path": "ensemble/20261219_06Z/refs_7member_prob_f000_c0.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T06Z",
+      "valid_time": "2026-12-19T18Z",
+      "model": "REFS_7MEM",
+      "fhr": 12,
+      "kind": "ensemble_prob",
+      "path": "ensemble/20261219_06Z/refs_7member_prob_f012_c1.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T06Z",
+      "valid_time": "2026-12-20T06Z",
+      "model": "REFS_7MEM",
+      "fhr": 24,
+      "kind": "ensemble_prob",
+      "path": "ensemble/20261219_06Z/refs_7member_prob_f024_c2.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T06Z",
+      "valid_time": "2026-12-20T18Z",
+      "model": "REFS_7MEM",
+      "fhr": 36,
+      "kind": "ensemble_prob",
+      "path": "ensemble/20261219_06Z/refs_7member_prob_f036_c3.png",
+      "max_value": 0.0
+    },
+    {
+      "run_cycle": "2026-12-19T06Z",
+      "valid_time": "2026-12-21T06Z",
+      "model": "REFS_7MEM",
+      "fhr": 48,
+      "kind": "ensemble_prob",
+      "path": "ensemble/20261219_06Z/refs_7member_prob_f048_c0.png",
       "max_value": 0.0
     }
   ]
