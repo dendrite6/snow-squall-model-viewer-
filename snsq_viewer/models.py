@@ -17,10 +17,12 @@ HRRR_LEVEL_FILTER = (
     r"(surface|2 m above ground|10 m above ground|mean sea level|800 mb|850 mb|925 mb)"
 )
 VAR_SEARCH_PATTERN = rf"(TMP|RH|UGRD|VGRD|PRES|MSLMA):{HRRR_LEVEL_FILTER}"
-HRRR_PRS_PATTERN = rf"(TMP|RH|UGRD|VGRD):(?:800 mb|850 mb|925 mb|2 m above ground|10 m above ground)"
+HRRR_PRS_PATTERN = (
+    r"(TMP|RH|UGRD|VGRD):(?:800 mb|850 mb|925 mb|2 m above ground|10 m above ground)"
+)
 HRRR_SFC_PATTERN = (
-    rf"(TMP|RH|UGRD|VGRD|PRES|MSLMA):"
-    rf"(?:surface|2 m above ground|10 m above ground|mean sea level)"
+    r"(TMP|RH|UGRD|VGRD|PRES|MSLMA):"
+    r"(?:surface|2 m above ground|10 m above ground|mean sea level)"
 )
 REFS_PRS_PATTERN = (
     r"(TMP|RH|UGRD|VGRD|HGT):"
@@ -235,10 +237,12 @@ def run_deterministic_model(
         print(f"[WARN] {model_key.upper()} {init_dt:%Y-%m-%d %H}Z: no valid forecast steps.", flush=True)
         return None
 
+    label = str(cfg.get("label", model_key.upper()))
     max_fxx_loaded = max(steps.keys())
     return {
         "model": model_key,
         "model_key": model_key,
+        "label": label,
         "init_dt": init_dt,
         "valid_end": init_dt + timedelta(hours=max_fxx_loaded),
         "lats": ref_lats,
