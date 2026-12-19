@@ -221,6 +221,7 @@ def run_deterministic_model(
     max_fxx_loaded = max(steps.keys())
     return {
         "model": model_key,
+        "model_key": model_key,
         "init_dt": init_dt,
         "valid_end": init_dt + timedelta(hours=max_fxx_loaded),
         "lats": ref_lats,
