@@ -22,12 +22,13 @@ env:
   PYTHONWARNINGS: "ignore::FutureWarning,ignore::UserWarning"
   OMP_NUM_THREADS: "2"
   OPENBLAS_NUM_THREADS: "2"
-  CARTOPY_DATA_DIR: "${{ runner.temp }}/cartopy_data"
 
 jobs:
   deterministic:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      CARTOPY_DATA_DIR: "${{ runner.temp }}/cartopy_data"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -37,7 +38,7 @@ jobs:
       - name: Cache Cartopy shapefiles
         uses: actions/cache@v4
         with:
-          path: ${{ env.CARTOPY_DATA_DIR }}
+          path: ${{ runner.temp }}/cartopy_data
           key: cartopy-ne-${{ hashFiles('snsq_viewer/plotting.py') }}
           restore-keys: |
             cartopy-ne-
@@ -67,6 +68,8 @@ jobs:
     needs: deterministic
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      CARTOPY_DATA_DIR: "${{ runner.temp }}/cartopy_data"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -76,7 +79,7 @@ jobs:
       - name: Cache Cartopy shapefiles
         uses: actions/cache@v4
         with:
-          path: ${{ env.CARTOPY_DATA_DIR }}
+          path: ${{ runner.temp }}/cartopy_data
           key: cartopy-ne-${{ hashFiles('snsq_viewer/plotting.py') }}
           restore-keys: |
             cartopy-ne-
@@ -110,6 +113,8 @@ jobs:
     needs: [deterministic, ensemble]
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      CARTOPY_DATA_DIR: "${{ runner.temp }}/cartopy_data"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -119,7 +124,7 @@ jobs:
       - name: Cache Cartopy shapefiles
         uses: actions/cache@v4
         with:
-          path: ${{ env.CARTOPY_DATA_DIR }}
+          path: ${{ runner.temp }}/cartopy_data
           key: cartopy-ne-${{ hashFiles('snsq_viewer/plotting.py') }}
           restore-keys: |
             cartopy-ne-
