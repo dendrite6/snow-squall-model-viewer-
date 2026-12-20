@@ -17,6 +17,7 @@ from .config import (
 from .ensemble import _det_window_max, _regrid_to_ref, _try_refs_member_grid_cached, clear_ensemble_caches
 
 HRRR_ENSEMBLE_MAX_FXX = 48
+ALLOWED_OUTLOOK_HOURS = (0, 6)
 
 
 def _hrrr_valid_for_window(
@@ -123,13 +124,16 @@ def build_snow_squall_outlooks(
     force_hour: bool = False,
     allow_refetch: bool = False,
 ) -> list[dict]:
-    if init_dt.hour != OUTLOOK_INIT_HOUR and not force_hour:
+    allowed_hours = (OUTLOOK_INIT_HOUR,) if OUTLOOK_INIT_HOUR not in ALLOWED_OUTLOOK_HOURS else ALLOWED_OUTLOOK_HOURS
+    if init_dt.hour not in allowed_hours and not force_hour:
         print(
-            f"[INFO] Skipping Snow Squall Outlook: init {init_dt:%Y-%m-%d %H}Z is not 00Z.",
+            f"[INFO] Skipping Snow Squall Outlook: init {init_dt:%Y-%m-%d %H}Z is not in {allowed_hours}.",
             flush=True,
         )
         return []
 
+    cycle_tag = f"{init_dt.hour:02d}Z"
+    valid_window = os.environ.get("OUTLOOK_VALID_WINDOW", "12Z-12Z")
     active_members = members if members is not None else REFS_MEMBERS
     outlooks: list[dict] = []
     clim_cache: dict[tuple[int, int], np.ndarray] = {}
@@ -138,8 +142,8 @@ def build_snow_squall_outlooks(
         win_start = init_dt + timedelta(hours=start_fxx)
         win_end = init_dt + timedelta(hours=end_fxx)
         print(
-            f"[INFO] Outlook {day_tag} ({day_label}): F{start_fxx:03d}-F{end_fxx:03d} "
-            f"include_det={include_deterministic} allow_refetch={allow_refetch}",
+            f"[INFO] Outlook {day_tag} ({day_label}, cycle={cycle_tag}, valid={valid_window}): "
+            f"F{start_fxx:03d}-F{end_fxx:03d} include_det={include_deterministic} allow_refetch={allow_refetch}",
             flush=True,
         )
 
@@ -242,6 +246,8 @@ def build_snow_squall_outlooks(
         outlooks.append({
             "day_tag": day_tag,
             "day_label": day_label,
+            "cycle": cycle_tag,
+            "valid_window": valid_window,
             "init_dt": init_dt,
             "start_fxx": start_fxx,
             "end_fxx": end_fxx,
@@ -253,7 +259,7 @@ def build_snow_squall_outlooks(
             "member_labels": member_labels,
             "category": np.ma.masked_where(~any_valid, category),
         })
-        print(f"[INFO] Outlook {day_tag}: complete (n_members={stacked.shape[0]}).", flush=True)
+        print(f"[INFO] Outlook {day_tag} ({cycle_tag}): complete (n_members={stacked.shape[0]}).", flush=True)
 
     clear_ensemble_caches(clear_nn=False)
     return outlooks
