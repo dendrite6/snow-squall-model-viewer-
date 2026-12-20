@@ -269,19 +269,25 @@ def main():
             force_hour=args.force_outlook,
             allow_refetch=args.allow_outlook_refetch,
         )
+        init_tag = ref_dt.strftime("%Y%m%d_%HZ")
         for olk in outlooks:
             generate_snow_squall_outlook_plots(olk, out_root=outlook_out_root)
-            o_dir = os.path.join(outlook_out_root, "outlook", ref_dt.strftime("%Y%m%d_%HZ"))
-            generated_files.extend(_collect_pngs(o_dir))
-            # Also collect if plotting wrote directly into outlook_out_root/<YYYYMMDD_HHZ>
-            flat_dir = os.path.join(outlook_out_root, ref_dt.strftime("%Y%m%d_%HZ"))
-            if os.path.isdir(flat_dir) and flat_dir != o_dir:
-                generated_files.extend(_collect_pngs(flat_dir))
+            candidates = [
+                os.path.join(outlook_out_root, "outlook", init_tag),
+                os.path.join(outlook_out_root, init_tag),
+            ]
+            seen = set()
+            for cand in candidates:
+                norm = os.path.abspath(cand)
+                if norm not in seen and os.path.isdir(cand):
+                    seen.add(norm)
+                    generated_files.extend(_collect_pngs(cand))
             _write_manifest(args.manifest_path, ref_dt, generated_files, offsets)
             plt.close("all")
             gc.collect()
 
-    _write_manifest(args.manifest_path, ref_dt, generated_files, offsets)
+    if not os.path.isfile(args.manifest_path) or generated_files:
+        _write_manifest(args.manifest_path, ref_dt, generated_files, offsets)
     print(f"Stage {args.stage} complete ({len(set(generated_files))} maps).", flush=True)
 
 
