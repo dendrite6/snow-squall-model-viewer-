@@ -124,7 +124,11 @@ def build_snow_squall_outlooks(
     force_hour: bool = False,
     allow_refetch: bool = False,
 ) -> list[dict]:
-    allowed_hours = (OUTLOOK_INIT_HOUR,) if OUTLOOK_INIT_HOUR not in ALLOWED_OUTLOOK_HOURS else ALLOWED_OUTLOOK_HOURS
+    allowed_hours = (
+        (OUTLOOK_INIT_HOUR,)
+        if OUTLOOK_INIT_HOUR not in ALLOWED_OUTLOOK_HOURS
+        else ALLOWED_OUTLOOK_HOURS
+    )
     if init_dt.hour not in allowed_hours and not force_hour:
         print(
             f"[INFO] Skipping Snow Squall Outlook: init {init_dt:%Y-%m-%d %H}Z is not in {allowed_hours}.",
@@ -137,6 +141,8 @@ def build_snow_squall_outlooks(
     active_members = members if members is not None else REFS_MEMBERS
     outlooks: list[dict] = []
     clim_cache: dict[tuple[int, int], np.ndarray] = {}
+    member_step_cache: dict[tuple[datetime, str, int], tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None] = {}
+    det_window_cache: dict[tuple[str, datetime, datetime, bool], tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None] = {}
 
     for day_tag, start_fxx, end_fxx, day_label in OUTLOOK_WINDOWS:
         win_start = init_dt + timedelta(hours=start_fxx)
@@ -163,14 +169,17 @@ def build_snow_squall_outlooks(
                 det_candidates.insert(0, ("hrrr", "HRRR"))
 
             for m_key, m_model in det_candidates:
-                det_res = _det_window_max(
-                    det_runs,
-                    m_key,
-                    init_dt,
-                    win_start,
-                    win_end,
-                    fetch_fallback=allow_refetch,
-                )
+                det_key = (m_key, win_start, win_end, allow_refetch)
+                if det_key not in det_window_cache:
+                    det_window_cache[det_key] = _det_window_max(
+                        det_runs,
+                        m_key,
+                        init_dt,
+                        win_start,
+                        win_end,
+                        fetch_fallback=allow_refetch,
+                    )
+                det_res = det_window_cache[det_key]
                 if det_res is not None:
                     glat, glon, max_2d, valid_2d = det_res
                     if ref_lats is None or ref_lons is None:
@@ -180,11 +189,16 @@ def build_snow_squall_outlooks(
                     print(f"[INFO] Outlook {day_tag}: added {m_model}", flush=True)
 
         for mem in active_members:
-            step_grids = []
-            step_valids = []
+            mem_max_2d: np.ndarray | None = None
+            mem_valid_2d: np.ndarray | None = None
             mem_lats = mem_lons = None
+            valid_steps = 0
+
             for fxx in range(start_fxx, end_fxx):
-                res = _try_refs_member_grid_cached(init_dt, fxx, mem)
+                step_key = (init_dt, mem, fxx)
+                if step_key not in member_step_cache:
+                    member_step_cache[step_key] = _try_refs_member_grid_cached(init_dt, fxx, mem)
+                res = member_step_cache[step_key]
                 if res is None:
                     continue
                 glat, glon, gsnsq, gvalid = res
@@ -192,20 +206,22 @@ def build_snow_squall_outlooks(
                     ref_lats, ref_lons = glat, glon
                 if mem_lats is None or mem_lons is None:
                     mem_lats, mem_lons = glat, glon
-                step_grids.append(_regrid_to_ref(glon, glat, gsnsq, mem_lons, mem_lats))
-                step_valids.append(
+                    mem_max_2d = np.zeros(mem_lats.shape, dtype=np.float32)
+                    mem_valid_2d = np.zeros(mem_lats.shape, dtype=bool)
+
+                aligned_gsnsq = _regrid_to_ref(glon, glat, gsnsq, mem_lons, mem_lats)
+                aligned_gvalid = (
                     _regrid_to_ref(glon, glat, gvalid.astype(np.float32), mem_lons, mem_lats) > 0.5
                 )
-            if step_grids and mem_lats is not None and mem_lons is not None:
-                raw_entries.append((
-                    mem_lons,
-                    mem_lats,
-                    np.maximum(0.0, np.max(np.stack(step_grids, axis=0), axis=0)),
-                    np.logical_or.reduce(step_valids),
-                ))
+                mem_max_2d = np.maximum(mem_max_2d, np.maximum(0.0, aligned_gsnsq))
+                mem_valid_2d |= aligned_gvalid
+                valid_steps += 1
+
+            if valid_steps > 0 and mem_lats is not None and mem_lons is not None and mem_max_2d is not None and mem_valid_2d is not None:
+                raw_entries.append((mem_lons, mem_lats, mem_max_2d, mem_valid_2d))
                 member_labels.append(f"REFS_{mem}_{init_dt:%H}Z")
                 print(
-                    f"[INFO] Outlook {day_tag}: added REFS_{mem} ({len(step_grids)} steps)",
+                    f"[INFO] Outlook {day_tag}: added REFS_{mem} ({valid_steps} steps)",
                     flush=True,
                 )
 
@@ -213,9 +229,14 @@ def build_snow_squall_outlooks(
             print(f"[WARN] No members available for {day_label}; skipping.", flush=True)
             continue
 
-        aligned = [_regrid_to_ref(glon, glat, g, ref_lons, ref_lats) for glon, glat, g, _ in raw_entries]
+        aligned = [
+            g if (glon.shape == ref_lons.shape and glat.shape == ref_lats.shape and np.allclose(glon, ref_lons) and np.allclose(glat, ref_lats))
+            else _regrid_to_ref(glon, glat, g, ref_lons, ref_lats)
+            for glon, glat, g, _ in raw_entries
+        ]
         aligned_valid = [
-            _regrid_to_ref(glon, glat, v.astype(np.float32), ref_lons, ref_lats) > 0.5
+            v if (glon.shape == ref_lons.shape and glat.shape == ref_lats.shape and np.allclose(glon, ref_lons) and np.allclose(glat, ref_lats))
+            else (_regrid_to_ref(glon, glat, v.astype(np.float32), ref_lons, ref_lats) > 0.5)
             for glon, glat, _, v in raw_entries
         ]
         stacked = np.stack(aligned, axis=0)
@@ -261,5 +282,7 @@ def build_snow_squall_outlooks(
         })
         print(f"[INFO] Outlook {day_tag} ({cycle_tag}): complete (n_members={stacked.shape[0]}).", flush=True)
 
+    member_step_cache.clear()
+    det_window_cache.clear()
     clear_ensemble_caches(clear_nn=False)
     return outlooks
