@@ -54,6 +54,7 @@ jobs:
             --out-dir docs/maps \
             --manifest-path docs/manifest_deterministic.json
       - name: Upload deterministic outputs
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: snsq-deterministic-${{ github.run_id }}
@@ -113,6 +114,7 @@ jobs:
             --out-dir docs/maps \
             --manifest-path "docs/manifest_ensemble_${{ matrix.bucket }}.json"
       - name: Upload ensemble outputs (${{ matrix.bucket }})
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: snsq-ensemble-${{ matrix.bucket }}-${{ github.run_id }}
@@ -129,7 +131,7 @@ jobs:
       github.event.schedule == '0 4 * * *' ||
       github.event.schedule == '0 10 * * *'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
     env:
       CARTOPY_DATA_DIR: ".cartopy_data"
     steps:
@@ -194,6 +196,7 @@ jobs:
             --out-dir docs/maps \
             --manifest-path "$manifest_path"
       - name: Upload outlook outputs
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: snsq-outlook-${{ steps.outlook_meta.outputs.slug }}-${{ github.run_id }}
