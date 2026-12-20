@@ -67,15 +67,19 @@ jobs:
   ensemble:
     needs: deterministic
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          - bucket: early
-            windows: "0,12,24"
-          - bucket: late
-            windows: "36,48"
+          - bucket: f000
+            windows: "0"
+          - bucket: f012
+            windows: "12"
+          - bucket: f024
+            windows: "24"
+          - bucket: f036
+            windows: "36"
     env:
       CARTOPY_DATA_DIR: ".cartopy_data"
     steps:
