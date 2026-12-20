@@ -30,6 +30,12 @@ def parse_args():
         help="Output directory for generated PNG maps.",
     )
     parser.add_argument(
+        "--outlook-cycle",
+        type=str,
+        default="",
+        help="Optional cycle subfolder under outlook maps (e.g. '00z', '06z', 'manual').",
+    )
+    parser.add_argument(
         "--stage",
         choices=["all", "deterministic", "ensemble", "outlook"],
         default="all",
@@ -68,7 +74,7 @@ def parse_args():
     parser.add_argument(
         "--force-outlook",
         action="store_true",
-        help="Run outlook generation even when init hour is not 00Z.",
+        help="Run outlook generation even when init hour is outside default outlook hours.",
     )
     parser.add_argument(
         "--manifest-path",
@@ -253,6 +259,8 @@ def main():
         clear_ensemble_caches(clear_nn=True)
 
     if args.stage in ("all", "outlook"):
+        cycle_slug = (args.outlook_cycle or f"{ref_dt.hour:02d}z").strip().lower()
+        outlook_out_root = os.path.join(args.out_dir, "outlook", cycle_slug)
         outlooks = build_snow_squall_outlooks(
             init_dt=ref_dt,
             det_runs=det_runs,
@@ -262,8 +270,8 @@ def main():
             allow_refetch=args.allow_outlook_refetch,
         )
         for olk in outlooks:
-            generate_snow_squall_outlook_plots(olk, out_root=args.out_dir)
-            o_dir = os.path.join(args.out_dir, "outlook", ref_dt.strftime("%Y%m%d_%HZ"))
+            generate_snow_squall_outlook_plots(olk, out_root=outlook_out_root)
+            o_dir = os.path.join(outlook_out_root, "outlook", ref_dt.strftime("%Y%m%d_%HZ"))
             generated_files.extend(_collect_pngs(o_dir))
             _write_manifest(args.manifest_path, ref_dt, generated_files, offsets)
             plt.close("all")
