@@ -67,7 +67,15 @@ jobs:
   ensemble:
     needs: deterministic
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - bucket: early
+            windows: "0,12,24"
+          - bucket: late
+            windows: "36,48"
     env:
       CARTOPY_DATA_DIR: ".cartopy_data"
     steps:
@@ -90,22 +98,23 @@ jobs:
         with:
           name: snsq-deterministic-${{ github.run_id }}
           path: .
-      - name: Run REFS ensemble stage
+      - name: Run REFS ensemble stage (${{ matrix.bucket }})
         env:
           SNSQ_INIT_TIME: ${{ inputs.init_time }}
         run: |
           python -u update_viewer.py \
             --stage ensemble \
+            --windows "${{ matrix.windows }}" \
             ${SNSQ_INIT_TIME:+--init-time "$SNSQ_INIT_TIME"} \
             --out-dir docs/maps \
-            --manifest-path docs/manifest_ensemble.json
-      - name: Upload ensemble outputs
+            --manifest-path "docs/manifest_ensemble_${{ matrix.bucket }}.json"
+      - name: Upload ensemble outputs (${{ matrix.bucket }})
         uses: actions/upload-artifact@v4
         with:
-          name: snsq-ensemble-${{ github.run_id }}
+          name: snsq-ensemble-${{ matrix.bucket }}-${{ github.run_id }}
           path: |
             docs/maps/refs_ensemble
-            docs/manifest_ensemble.json
+            docs/manifest_ensemble_${{ matrix.bucket }}.json
           if-no-files-found: warn
           retention-days: 2
 
