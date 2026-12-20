@@ -8,7 +8,7 @@ on:
         required: false
         type: string
   schedule:
-    - cron: "30 2 * * *"
+    - cron: "0 4,10,16,22 * * *"
 
 permissions:
   contents: write
@@ -124,6 +124,10 @@ jobs:
 
   outlook:
     needs: [deterministic, ensemble]
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.schedule == '0 4 * * *' ||
+      github.event.schedule == '0 10 * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -149,29 +153,59 @@ jobs:
           pattern: snsq-*-${{ github.run_id }}
           merge-multiple: true
           path: .
-      - name: Run 00Z outlook stage (no duplicate deterministic fetch)
+      - name: Resolve outlook cycle paths
+        id: outlook_meta
+        run: |
+          if [ "${{ github.event.schedule }}" = "0 4 * * *" ]; then
+            cycle="00Z"
+            slug="00z"
+            force_flag=""
+          elif [ "${{ github.event.schedule }}" = "0 10 * * *" ]; then
+            cycle="06Z"
+            slug="06z"
+            force_flag="--force-outlook"
+          else
+            cycle="MANUAL"
+            slug="manual"
+            force_flag="--force-outlook"
+          fi
+          echo "cycle=${cycle}" >> "$GITHUB_OUTPUT"
+          echo "slug=${slug}" >> "$GITHUB_OUTPUT"
+          echo "force_flag=${force_flag}" >> "$GITHUB_OUTPUT"
+          echo "manifest_path=docs/manifest_outlook_${slug}.json" >> "$GITHUB_OUTPUT"
+      - name: Run 00Z/06Z outlook stage (no duplicate deterministic fetch)
         env:
           SNSQ_INIT_TIME: ${{ inputs.init_time }}
+          OUTLOOK_CYCLE: ${{ steps.outlook_meta.outputs.cycle }}
+          OUTLOOK_VALID_WINDOW: "12Z-12Z"
         run: |
+          slug="${{ steps.outlook_meta.outputs.slug }}"
+          manifest_path="${{ steps.outlook_meta.outputs.manifest_path }}"
+          echo "[INFO] Running outlook for cycle=${OUTLOOK_CYCLE} valid=${OUTLOOK_VALID_WINDOW} slug=${slug}"
+          rm -rf "docs/maps/outlook/${slug}" "$manifest_path"
+          mkdir -p "docs/maps/outlook/${slug}"
           echo "[INFO] Downloaded artifacts:"
-          find docs/maps docs/manifest_*.json -maxdepth 4 2>/dev/null || true
+          find docs/maps docs/manifest_*.json -maxdepth 5 2>/dev/null || true
           python -u update_viewer.py \
             --stage outlook \
+            --outlook-cycle "$slug" \
             ${SNSQ_INIT_TIME:+--init-time "$SNSQ_INIT_TIME"} \
+            ${{ steps.outlook_meta.outputs.force_flag }} \
             --out-dir docs/maps \
-            --manifest-path docs/manifest_outlook.json
+            --manifest-path "$manifest_path"
       - name: Upload outlook outputs
         uses: actions/upload-artifact@v4
         with:
-          name: snsq-outlook-${{ github.run_id }}
+          name: snsq-outlook-${{ steps.outlook_meta.outputs.slug }}-${{ github.run_id }}
           path: |
-            docs/maps/outlook
-            docs/manifest_outlook.json
+            docs/maps/outlook/${{ steps.outlook_meta.outputs.slug }}
+            ${{ steps.outlook_meta.outputs.manifest_path }}
           if-no-files-found: warn
           retention-days: 2
 
   publish:
     needs: [deterministic, ensemble, outlook]
+    if: always() && (needs.deterministic.result == 'success' && needs.ensemble.result == 'success' && (needs.outlook.result == 'success' || needs.outlook.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
