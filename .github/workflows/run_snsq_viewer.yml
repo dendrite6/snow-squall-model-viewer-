@@ -53,6 +53,12 @@ jobs:
             ${SNSQ_INIT_TIME:+--init-time "$SNSQ_INIT_TIME"} \
             --out-dir docs/maps \
             --manifest-path docs/manifest_deterministic.json
+      - name: Check .gitignore against deterministic outputs
+        run: |
+          git check-ignore -v \
+            docs/manifest_deterministic.json \
+            docs/maps/hrrr/sample.png \
+            docs/maps/rrfs/sample.png || true
       - name: Upload deterministic outputs
         if: always()
         uses: actions/upload-artifact@v4
@@ -113,6 +119,11 @@ jobs:
             ${SNSQ_INIT_TIME:+--init-time "$SNSQ_INIT_TIME"} \
             --out-dir docs/maps \
             --manifest-path "docs/manifest_ensemble_${{ matrix.bucket }}.json"
+      - name: Check .gitignore against ensemble outputs
+        run: |
+          git check-ignore -v \
+            "docs/manifest_ensemble_${{ matrix.bucket }}.json" \
+            docs/maps/refs_ensemble/sample.png || true
       - name: Upload ensemble outputs (${{ matrix.bucket }})
         if: always()
         uses: actions/upload-artifact@v4
@@ -195,6 +206,12 @@ jobs:
             ${{ steps.outlook_meta.outputs.force_flag }} \
             --out-dir docs/maps \
             --manifest-path "$manifest_path"
+      - name: Check .gitignore against outlook outputs
+        run: |
+          slug="${{ steps.outlook_meta.outputs.slug }}"
+          git check-ignore -v \
+            "${{ steps.outlook_meta.outputs.manifest_path }}" \
+            "docs/maps/outlook/${slug}/sample.png" || true
       - name: Upload outlook outputs
         if: always()
         uses: actions/upload-artifact@v4
@@ -223,19 +240,46 @@ jobs:
           pattern: snsq-*-${{ github.run_id }}
           merge-multiple: true
           path: .
-      - name: Merge manifests and commit
+      - name: Check .gitignore against manifest fragments and maps
         run: |
+          git check-ignore -v \
+            docs/manifest.json \
+            docs/manifest_deterministic.json \
+            docs/manifest_ensemble_f000.json \
+            docs/manifest_ensemble_f012.json \
+            docs/manifest_ensemble_f024.json \
+            docs/manifest_ensemble_f036.json \
+            docs/manifest_outlook_00z.json \
+            docs/manifest_outlook_06z.json \
+            docs/manifest_outlook_manual.json || true
+      - name: Inspect downloaded files and merge manifests
+        run: |
+          echo "[INFO] Downloaded docs manifest fragments and map dirs:"
+          find docs -maxdepth 4 \( -name 'manifest_*.json' -o -type d \) | sort || true
           python -u -c '
-          import glob, json, os
+          import glob, json, os, sys
+          paths = sorted(glob.glob("docs/manifest_*.json"))
+          print("[INFO] Matched fragments:", paths, flush=True)
+          if not paths:
+              print("[ERROR] No docs/manifest_*.json fragments found after artifact download.", file=sys.stderr, flush=True)
+              sys.exit(1)
           merged = {"manifests": []}
-          for p in sorted(glob.glob("docs/manifest_*.json")):
+          for p in paths:
               with open(p, "r", encoding="utf-8") as f:
                   merged["manifests"].append({"file": os.path.basename(p), "data": json.load(f)})
           with open("docs/manifest.json", "w", encoding="utf-8") as f:
               json.dump(merged, f, indent=2)
           print("[INFO] Wrote docs/manifest.json with", len(merged["manifests"]), "fragments", flush=True)
           '
+      - name: Commit and push updated maps and manifest
+        run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/maps docs/manifest.json
-          git diff --cached --quiet || (git commit -m "Update snow squall viewer maps" && git push)
+          git add -f docs/maps docs/manifest.json
+          git status --short
+          if git diff --cached --quiet; then
+            echo "[INFO] No staged changes under docs/maps or docs/manifest.json; skipping commit."
+          else
+            git commit -m "Update snow squall viewer maps"
+            git push
+          fi
