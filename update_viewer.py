@@ -273,6 +273,10 @@ def main():
             generate_snow_squall_outlook_plots(olk, out_root=outlook_out_root)
             o_dir = os.path.join(outlook_out_root, "outlook", ref_dt.strftime("%Y%m%d_%HZ"))
             generated_files.extend(_collect_pngs(o_dir))
+            # Also collect if plotting wrote directly into outlook_out_root/<YYYYMMDD_HHZ>
+            flat_dir = os.path.join(outlook_out_root, ref_dt.strftime("%Y%m%d_%HZ"))
+            if os.path.isdir(flat_dir) and flat_dir != o_dir:
+                generated_files.extend(_collect_pngs(flat_dir))
             _write_manifest(args.manifest_path, ref_dt, generated_files, offsets)
             plt.close("all")
             gc.collect()
