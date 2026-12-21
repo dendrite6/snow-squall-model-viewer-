@@ -293,6 +293,7 @@ jobs:
             --outlook-cycle "$slug" \
             ${SNSQ_INIT_TIME:+--init-time "$SNSQ_INIT_TIME"} \
             ${{ steps.outlook_meta.outputs.force_flag }} \
+            --allow-outlook-refetch \
             --out-dir docs/maps \
             --manifest-path "$manifest_path"
       - name: Upload outlook outputs
