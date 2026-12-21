@@ -26,7 +26,7 @@ env:
 jobs:
   deterministic:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       CARTOPY_DATA_DIR: ".cartopy_data"
     steps:
@@ -53,12 +53,6 @@ jobs:
             ${SNSQ_INIT_TIME:+--init-time "$SNSQ_INIT_TIME"} \
             --out-dir docs/maps \
             --manifest-path docs/manifest_deterministic.json
-      - name: Check .gitignore against deterministic outputs
-        run: |
-          git check-ignore -v \
-            docs/manifest_deterministic.json \
-            docs/maps/hrrr/sample.png \
-            docs/maps/rrfs/sample.png || true
       - name: Upload deterministic outputs
         if: always()
         uses: actions/upload-artifact@v4
@@ -119,11 +113,6 @@ jobs:
             ${SNSQ_INIT_TIME:+--init-time "$SNSQ_INIT_TIME"} \
             --out-dir docs/maps \
             --manifest-path "docs/manifest_ensemble_${{ matrix.bucket }}.json"
-      - name: Check .gitignore against ensemble outputs
-        run: |
-          git check-ignore -v \
-            "docs/manifest_ensemble_${{ matrix.bucket }}.json" \
-            docs/maps/refs_ensemble/sample.png || true
       - name: Upload ensemble outputs (${{ matrix.bucket }})
         if: always()
         uses: actions/upload-artifact@v4
@@ -135,12 +124,69 @@ jobs:
           if-no-files-found: warn
           retention-days: 2
 
-  outlook:
+  publish_core:
     needs: [deterministic, ensemble]
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event.schedule == '0 4 * * *' ||
-      github.event.schedule == '0 10 * * *'
+    if: always() && needs.deterministic.result == 'success' && needs.ensemble.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download deterministic and ensemble artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: snsq-*-${{ github.run_id }}
+          merge-multiple: true
+          path: .
+      - name: Inspect downloaded files and merge core manifests
+        run: |
+          echo "[INFO] Downloaded docs manifest fragments and map dirs:"
+          find docs -maxdepth 4 \( -name 'manifest_*.json' -o -type d \) | sort || true
+          python -u -c '
+          import glob, json, os, sys
+          paths = sorted(glob.glob("docs/manifest_*.json"))
+          print("[INFO] Matched fragments:", paths, flush=True)
+          if not paths:
+              print("[ERROR] No docs/manifest_*.json fragments found after artifact download.", file=sys.stderr, flush=True)
+              sys.exit(1)
+          by_file = {}
+          existing_path = "docs/manifest.json"
+          if os.path.isfile(existing_path):
+              try:
+                  with open(existing_path, "r", encoding="utf-8") as f:
+                      prev = json.load(f)
+                  for item in prev.get("manifests", []):
+                      if isinstance(item, dict) and item.get("file"):
+                          by_file[item["file"]] = item
+              except Exception as exc:
+                  print(f"[WARN] Could not read existing manifest.json: {exc}", flush=True)
+          for p in paths:
+              name = os.path.basename(p)
+              with open(p, "r", encoding="utf-8") as f:
+                  by_file[name] = {"file": name, "data": json.load(f)}
+          merged = {"manifests": [by_file[k] for k in sorted(by_file)]}
+          with open(existing_path, "w", encoding="utf-8") as f:
+              json.dump(merged, f, indent=2)
+          print("[INFO] Wrote docs/manifest.json with", len(merged["manifests"]), "fragments", flush=True)
+          '
+      - name: Commit and push deterministic & ensemble maps
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f docs/maps docs/manifest.json
+          git status --short
+          if git diff --cached --quiet; then
+            echo "[INFO] No staged changes under docs/maps or docs/manifest.json; skipping commit."
+          else
+            git commit -m "Update snow squall viewer deterministic and ensemble maps"
+            git fetch origin main
+            git rebase origin/main
+            git push
+          fi
+
+  outlook:
+    needs: [ensemble, publish_core]
+    continue-on-error: true
+    if: always() && needs.publish_core.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -166,39 +212,72 @@ jobs:
           pattern: snsq-*-${{ github.run_id }}
           merge-multiple: true
           path: .
-      - name: Resolve outlook cycle paths
+      - name: Resolve outlook cycle paths and window
         id: outlook_meta
+        env:
+          SNSQ_INIT_TIME: ${{ inputs.init_time }}
         run: |
-          if [ "${{ github.event.schedule }}" = "0 4 * * *" ]; then
-            cycle="00Z"
-            slug="00z"
-            force_flag=""
-          elif [ "${{ github.event.schedule }}" = "0 10 * * *" ]; then
-            cycle="06Z"
-            slug="06z"
-            force_flag="--force-outlook"
-          else
-            cycle="MANUAL"
-            slug="manual"
-            force_flag="--force-outlook"
+          hour=""
+          if [ -n "$SNSQ_INIT_TIME" ]; then
+            hour=$(echo "$SNSQ_INIT_TIME" | awk '{print $2}' | cut -d: -f1)
+          elif [ "${{ github.event_name }}" = "schedule" ]; then
+            case "${{ github.event.schedule }}" in
+              "0 4 * * *")  hour="00" ;;
+              "0 10 * * *") hour="06" ;;
+              "0 16 * * *") hour="12" ;;
+              "0 22 * * *") hour="18" ;;
+            esac
           fi
+
+          case "$hour" in
+            00)
+              cycle="00Z"
+              slug="00z"
+              valid_window="12Z-12Z"
+              force_flag=""
+              ;;
+            06)
+              cycle="06Z"
+              slug="06z"
+              valid_window="12Z-12Z"
+              force_flag="--force-outlook"
+              ;;
+            12)
+              cycle="12Z"
+              slug="12z"
+              valid_window="12Z-12Z"
+              force_flag="--force-outlook"
+              ;;
+            18)
+              cycle="18Z"
+              slug="18z"
+              valid_window="18Z-12Z"
+              force_flag="--force-outlook"
+              ;;
+            *)
+              cycle="MANUAL"
+              slug="manual"
+              valid_window="12Z-12Z"
+              force_flag="--force-outlook"
+              ;;
+          esac
+
           echo "cycle=${cycle}" >> "$GITHUB_OUTPUT"
           echo "slug=${slug}" >> "$GITHUB_OUTPUT"
+          echo "valid_window=${valid_window}" >> "$GITHUB_OUTPUT"
           echo "force_flag=${force_flag}" >> "$GITHUB_OUTPUT"
           echo "manifest_path=docs/manifest_outlook_${slug}.json" >> "$GITHUB_OUTPUT"
-      - name: Run 00Z/06Z outlook stage (no duplicate deterministic fetch)
+      - name: Run outlook stage (every cycle)
         env:
           SNSQ_INIT_TIME: ${{ inputs.init_time }}
           OUTLOOK_CYCLE: ${{ steps.outlook_meta.outputs.cycle }}
-          OUTLOOK_VALID_WINDOW: "12Z-12Z"
+          OUTLOOK_VALID_WINDOW: ${{ steps.outlook_meta.outputs.valid_window }}
         run: |
           slug="${{ steps.outlook_meta.outputs.slug }}"
           manifest_path="${{ steps.outlook_meta.outputs.manifest_path }}"
           echo "[INFO] Running outlook for cycle=${OUTLOOK_CYCLE} valid=${OUTLOOK_VALID_WINDOW} slug=${slug}"
           rm -rf "docs/maps/outlook/${slug}" "$manifest_path"
           mkdir -p "docs/maps/outlook/${slug}"
-          echo "[INFO] Downloaded artifacts:"
-          find docs/maps docs/manifest_*.json -maxdepth 5 2>/dev/null || true
           python -u update_viewer.py \
             --stage outlook \
             --outlook-cycle "$slug" \
@@ -206,12 +285,6 @@ jobs:
             ${{ steps.outlook_meta.outputs.force_flag }} \
             --out-dir docs/maps \
             --manifest-path "$manifest_path"
-      - name: Check .gitignore against outlook outputs
-        run: |
-          slug="${{ steps.outlook_meta.outputs.slug }}"
-          git check-ignore -v \
-            "${{ steps.outlook_meta.outputs.manifest_path }}" \
-            "docs/maps/outlook/${slug}/sample.png" || true
       - name: Upload outlook outputs
         if: always()
         uses: actions/upload-artifact@v4
@@ -223,63 +296,56 @@ jobs:
           if-no-files-found: warn
           retention-days: 2
 
-  publish:
-    needs: [deterministic, ensemble, outlook]
-    if: always() && (needs.deterministic.result == 'success' && needs.ensemble.result == 'success' && (needs.outlook.result == 'success' || needs.outlook.result == 'skipped'))
+  publish_outlook:
+    needs: [publish_core, outlook]
+    if: always() && needs.publish_core.result == 'success' && needs.outlook.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: "pip"
-      - name: Download all stage artifacts
+      - name: Download outlook artifact
         uses: actions/download-artifact@v4
         with:
-          pattern: snsq-*-${{ github.run_id }}
+          pattern: snsq-outlook-*-${{ github.run_id }}
           merge-multiple: true
           path: .
-      - name: Check .gitignore against manifest fragments and maps
+      - name: Merge outlook fragment into docs/manifest.json
         run: |
-          git check-ignore -v \
-            docs/manifest.json \
-            docs/manifest_deterministic.json \
-            docs/manifest_ensemble_f000.json \
-            docs/manifest_ensemble_f012.json \
-            docs/manifest_ensemble_f024.json \
-            docs/manifest_ensemble_f036.json \
-            docs/manifest_outlook_00z.json \
-            docs/manifest_outlook_06z.json \
-            docs/manifest_outlook_manual.json || true
-      - name: Inspect downloaded files and merge manifests
-        run: |
-          echo "[INFO] Downloaded docs manifest fragments and map dirs:"
-          find docs -maxdepth 4 \( -name 'manifest_*.json' -o -type d \) | sort || true
           python -u -c '
           import glob, json, os, sys
-          paths = sorted(glob.glob("docs/manifest_*.json"))
-          print("[INFO] Matched fragments:", paths, flush=True)
+          paths = sorted(glob.glob("docs/manifest_outlook_*.json"))
+          print("[INFO] Matched outlook fragments:", paths, flush=True)
           if not paths:
-              print("[ERROR] No docs/manifest_*.json fragments found after artifact download.", file=sys.stderr, flush=True)
+              print("[ERROR] No outlook manifest fragments found.", file=sys.stderr, flush=True)
               sys.exit(1)
-          merged = {"manifests": []}
+          by_file = {}
+          existing_path = "docs/manifest.json"
+          if os.path.isfile(existing_path):
+              with open(existing_path, "r", encoding="utf-8") as f:
+                  prev = json.load(f)
+              for item in prev.get("manifests", []):
+                  if isinstance(item, dict) and item.get("file"):
+                      by_file[item["file"]] = item
           for p in paths:
+              name = os.path.basename(p)
               with open(p, "r", encoding="utf-8") as f:
-                  merged["manifests"].append({"file": os.path.basename(p), "data": json.load(f)})
-          with open("docs/manifest.json", "w", encoding="utf-8") as f:
+                  by_file[name] = {"file": name, "data": json.load(f)}
+          merged = {"manifests": [by_file[k] for k in sorted(by_file)]}
+          with open(existing_path, "w", encoding="utf-8") as f:
               json.dump(merged, f, indent=2)
-          print("[INFO] Wrote docs/manifest.json with", len(merged["manifests"]), "fragments", flush=True)
+          print("[INFO] Updated docs/manifest.json with", len(merged["manifests"]), "fragments", flush=True)
           '
-      - name: Commit and push updated maps and manifest
+      - name: Commit and push outlook maps
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f docs/maps docs/manifest.json
+          git add -f docs/maps/outlook docs/manifest.json
           git status --short
           if git diff --cached --quiet; then
-            echo "[INFO] No staged changes under docs/maps or docs/manifest.json; skipping commit."
+            echo "[INFO] No staged outlook changes; skipping commit."
           else
-            git commit -m "Update snow squall viewer maps"
+            git commit -m "Update snow squall viewer outlook maps"
+            git fetch origin main
+            git rebase origin/main
             git push
           fi
