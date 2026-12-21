@@ -162,11 +162,12 @@ jobs:
               try:
                   with open(existing_path, "r", encoding="utf-8") as f:
                       prev = json.load(f)
-                  for item in prev.get("manifests", []):
-                      if isinstance(item, dict) and item.get("file"):
-                          by_file[item["file"]] = item
+                  if isinstance(prev, dict):
+                      for item in prev.get("manifests", []):
+                          if isinstance(item, dict) and item.get("file"):
+                              by_file[item["file"]] = item
               except Exception as exc:
-                  print(f"[WARN] Could not read existing manifest.json: {exc}", flush=True)
+                  print(f"[WARN] Could not read existing manifest.json; reinitializing: {exc}", flush=True)
           for p in paths:
               name = os.path.basename(p)
               with open(p, "r", encoding="utf-8") as f:
@@ -182,7 +183,10 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f docs/maps docs/manifest.json
+          if [ -d "docs/maps" ] && [ -n "$(ls -A docs/maps 2>/dev/null)" ]; then
+            git add -f docs/maps
+          fi
+          git add -f docs/manifest.json
           git status --short
           if git diff --cached --quiet; then
             echo "[INFO] No staged changes under docs/maps or docs/manifest.json; skipping commit."
@@ -339,11 +343,12 @@ jobs:
               try:
                   with open(existing_path, "r", encoding="utf-8") as f:
                       prev = json.load(f)
-                  for item in prev.get("manifests", []):
-                      if isinstance(item, dict) and item.get("file"):
-                          by_file[item["file"]] = item
+                  if isinstance(prev, dict):
+                      for item in prev.get("manifests", []):
+                          if isinstance(item, dict) and item.get("file"):
+                              by_file[item["file"]] = item
               except Exception as exc:
-                  print(f"[WARN] Could not read existing manifest.json: {exc}", flush=True)
+                  print(f"[WARN] Could not read existing manifest.json; reinitializing: {exc}", flush=True)
           for p in paths:
               name = os.path.basename(p)
               with open(p, "r", encoding="utf-8") as f:
@@ -359,7 +364,12 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f docs/maps/outlook docs/manifest.json
+          if [ -d "docs/maps/outlook" ] && [ -n "$(ls -A docs/maps/outlook 2>/dev/null)" ]; then
+            git add -f docs/maps/outlook
+          else
+            echo "[INFO] No files under docs/maps/outlook; skipping outlook map staging."
+          fi
+          git add -f docs/manifest.json
           git status --short
           if git diff --cached --quiet; then
             echo "[INFO] No staged outlook changes; skipping commit."
