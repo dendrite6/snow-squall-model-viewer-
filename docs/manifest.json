@@ -233,6 +233,23 @@
           "maps/refs_ensemble/20261221_12Z/f036_f060/refs_24hr_prob_gt_5p0_f036_f060.png"
         ]
       }
+    },
+    {
+      "file": "manifest_outlook_12z.json",
+      "data": {
+        "updated_utc": "2026-12-21 19:54 UTC",
+        "synoptic_reference_utc": "2026-12-21 12:00 UTC",
+        "ensemble_24hr_step_offsets_hours": [
+          0,
+          12,
+          24,
+          36
+        ],
+        "maps": [
+          "maps/outlook/12z/outlook/20261221_12Z/snow_squall_outlook_day1_2026122112.png",
+          "maps/outlook/12z/outlook/20261221_12Z/snow_squall_outlook_day2_2026122112.png"
+        ]
+      }
     }
   ]
 }
