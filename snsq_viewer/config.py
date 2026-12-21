@@ -112,6 +112,11 @@ REFS_MEMBERS = ["M01", "M02", "M03", "M04", "M05"]
 REFS_MEMBER_PRODUCTS = ["prslevnomads", "2dfldnomads"]
 LAG_OFFSETS_HOURS = [0]
 
+# Outlook membership: deterministic models (HRRR, RRFS) + REFS members
+OUTLOOK_DETERMINISTIC_MODELS = ["HRRR", "RRFS"]
+OUTLOOK_INCLUDE_DETERMINISTIC = True
+OUTLOOK_MEMBERS = OUTLOOK_DETERMINISTIC_MODELS + list(REFS_MEMBERS)
+
 
 def latest_synoptic_dt(reference_dt: datetime | None = None) -> datetime:
     """Return the latest synoptic cycle (00Z, 06Z, 12Z, 18Z) <= reference_dt."""
