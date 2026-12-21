@@ -181,6 +181,11 @@ jobs:
           rm -f manifest_*.json
       - name: Commit and push deterministic & ensemble maps
         run: |
+          if [ -d "maps" ]; then
+            mkdir -p docs/maps
+            cp -r maps/. docs/maps/
+            rm -rf maps
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [ -d "docs/maps" ] && [ -n "$(ls -A docs/maps 2>/dev/null)" ]; then
@@ -362,6 +367,11 @@ jobs:
           rm -f manifest_outlook_*.json
       - name: Commit and push outlook maps
         run: |
+          if [ -d "maps" ]; then
+            mkdir -p docs/maps
+            cp -r maps/. docs/maps/
+            rm -rf maps
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [ -d "docs/maps/outlook" ] && [ -n "$(ls -A docs/maps/outlook 2>/dev/null)" ]; then
