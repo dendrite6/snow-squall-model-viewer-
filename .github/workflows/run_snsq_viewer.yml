@@ -139,6 +139,10 @@ jobs:
           path: .
       - name: Inspect downloaded files and merge core manifests
         run: |
+          echo "[INFO] Top-level docs/ entries:"
+          ls -la docs || true
+          echo "[INFO] Workspace manifest search:"
+          find . -maxdepth 4 -name '*manifest*' | sort || true
           echo "[INFO] Downloaded docs manifest fragments and map dirs:"
           find docs -maxdepth 4 \( -name 'manifest_*.json' -o -type d \) | sort || true
           python -u -c '
