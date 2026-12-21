@@ -9,7 +9,9 @@ from scipy.ndimage import gaussian_filter
 from .config import (
     OUTLOOK_CLIM_DIR,
     OUTLOOK_CLIM_WEIGHT,
+    OUTLOOK_INCLUDE_DETERMINISTIC,
     OUTLOOK_INIT_HOUR,
+    OUTLOOK_MEMBERS,
     OUTLOOK_SMOOTH_SIGMA,
     OUTLOOK_WINDOWS,
     REFS_MEMBERS,
@@ -18,6 +20,11 @@ from .ensemble import _det_window_max, _regrid_to_ref, _try_refs_member_grid_cac
 
 HRRR_ENSEMBLE_MAX_FXX = 48
 ALLOWED_OUTLOOK_HOURS = (0, 6)
+_DET_NAME_TO_KEY = {
+    "HRRR": "hrrr",
+    "HREF": "hrrr",
+    "RRFS": "rrfs",
+}
 
 
 def _hrrr_valid_for_window(
@@ -113,11 +120,43 @@ def _rasterize_warning_shapefiles(
     return freq.astype(np.float32)
 
 
+def _split_outlook_membership(
+    members: list[str] | None,
+    include_deterministic: bool,
+) -> tuple[list[tuple[str, str]], list[str]]:
+    default_pool = OUTLOOK_MEMBERS if OUTLOOK_MEMBERS else REFS_MEMBERS
+    raw_items = members if members is not None else default_pool
+
+    det_models: list[tuple[str, str]] = []
+    refs_members: list[str] = []
+    seen_det: set[str] = set()
+    seen_refs: set[str] = set()
+
+    for item in raw_items:
+        token = str(item).strip().upper()
+        if not token:
+            continue
+        if token in _DET_NAME_TO_KEY:
+            m_key = _DET_NAME_TO_KEY[token]
+            label = "HRRR" if m_key == "hrrr" else "RRFS"
+            if include_deterministic and m_key not in seen_det:
+                seen_det.add(m_key)
+                det_models.append((m_key, label))
+        elif token not in seen_refs:
+            seen_refs.add(token)
+            refs_members.append(token)
+
+    if include_deterministic and not det_models:
+        det_models = [("hrrr", "HRRR"), ("rrfs", "RRFS")]
+
+    return det_models, refs_members
+
+
 def build_snow_squall_outlooks(
     init_dt: datetime,
     det_runs: dict[str, dict],
     members: list[str] | None = None,
-    include_deterministic: bool = True,
+    include_deterministic: bool = OUTLOOK_INCLUDE_DETERMINISTIC,
     clim_dir: str = OUTLOOK_CLIM_DIR,
     clim_weight: float = OUTLOOK_CLIM_WEIGHT,
     smooth_sigma: float = OUTLOOK_SMOOTH_SIGMA,
@@ -138,7 +177,10 @@ def build_snow_squall_outlooks(
 
     cycle_tag = f"{init_dt.hour:02d}Z"
     valid_window = os.environ.get("OUTLOOK_VALID_WINDOW", "12Z-12Z")
-    active_members = members if members is not None else REFS_MEMBERS
+    det_candidates, active_refs_members = _split_outlook_membership(
+        members=members,
+        include_deterministic=include_deterministic,
+    )
     outlooks: list[dict] = []
     clim_cache: dict[tuple[int, int], np.ndarray] = {}
     member_step_cache: dict[tuple[datetime, str, int], tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None] = {}
@@ -157,18 +199,17 @@ def build_snow_squall_outlooks(
         raw_entries: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
         member_labels: list[str] = []
 
-        if include_deterministic:
+        if include_deterministic and det_candidates:
             include_hrrr = _hrrr_valid_for_window(det_runs, start_fxx, end_fxx)
-            if not include_hrrr:
+            if start_fxx >= HRRR_ENSEMBLE_MAX_FXX or end_fxx > HRRR_ENSEMBLE_MAX_FXX:
                 print(
                     f"[INFO] Outlook {day_tag}: phasing out HRRR past F{HRRR_ENSEMBLE_MAX_FXX:03d}.",
                     flush=True,
                 )
-            det_candidates = [("rrfs", "RRFS")]
-            if include_hrrr:
-                det_candidates.insert(0, ("hrrr", "HRRR"))
 
             for m_key, m_model in det_candidates:
+                if m_key == "hrrr" and not include_hrrr:
+                    continue
                 det_key = (m_key, win_start, win_end, allow_refetch)
                 if det_key not in det_window_cache:
                     det_window_cache[det_key] = _det_window_max(
@@ -188,7 +229,7 @@ def build_snow_squall_outlooks(
                     member_labels.append(f"{m_model}_{init_dt:%H}Z")
                     print(f"[INFO] Outlook {day_tag}: added {m_model}", flush=True)
 
-        for mem in active_members:
+        for mem in active_refs_members:
             mem_max_2d: np.ndarray | None = None
             mem_valid_2d: np.ndarray | None = None
             mem_lats = mem_lons = None
@@ -217,7 +258,13 @@ def build_snow_squall_outlooks(
                 mem_valid_2d |= aligned_gvalid
                 valid_steps += 1
 
-            if valid_steps > 0 and mem_lats is not None and mem_lons is not None and mem_max_2d is not None and mem_valid_2d is not None:
+            if (
+                valid_steps > 0
+                and mem_lats is not None
+                and mem_lons is not None
+                and mem_max_2d is not None
+                and mem_valid_2d is not None
+            ):
                 raw_entries.append((mem_lons, mem_lats, mem_max_2d, mem_valid_2d))
                 member_labels.append(f"REFS_{mem}_{init_dt:%H}Z")
                 print(
@@ -230,12 +277,24 @@ def build_snow_squall_outlooks(
             continue
 
         aligned = [
-            g if (glon.shape == ref_lons.shape and glat.shape == ref_lats.shape and np.allclose(glon, ref_lons) and np.allclose(glat, ref_lats))
+            g
+            if (
+                glon.shape == ref_lons.shape
+                and glat.shape == ref_lats.shape
+                and np.allclose(glon, ref_lons)
+                and np.allclose(glat, ref_lats)
+            )
             else _regrid_to_ref(glon, glat, g, ref_lons, ref_lats)
             for glon, glat, g, _ in raw_entries
         ]
         aligned_valid = [
-            v if (glon.shape == ref_lons.shape and glat.shape == ref_lats.shape and np.allclose(glon, ref_lons) and np.allclose(glat, ref_lats))
+            v
+            if (
+                glon.shape == ref_lons.shape
+                and glat.shape == ref_lats.shape
+                and np.allclose(glon, ref_lons)
+                and np.allclose(glat, ref_lats)
+            )
             else (_regrid_to_ref(glon, glat, v.astype(np.float32), ref_lons, ref_lats) > 0.5)
             for glon, glat, _, v in raw_entries
         ]
