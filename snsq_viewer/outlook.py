@@ -243,6 +243,7 @@ def build_snow_squall_outlooks(
         any_valid = np.logical_or.reduce(np.stack(aligned_valid, axis=0), axis=0)
 
         p_gt_1 = np.mean((stacked > 1.0).astype(np.float32), axis=0)
+        p_gt_2 = np.mean((stacked > 2.0).astype(np.float32), axis=0)
         p_gt_3 = np.mean((stacked > 3.0).astype(np.float32), axis=0)
 
         grid_key = ref_lats.shape
@@ -253,12 +254,15 @@ def build_snow_squall_outlooks(
         p_gt_1_adj = gaussian_filter(
             np.clip(p_gt_1 * (1.0 + clim_weight * clim_norm), 0.0, 1.0), sigma=smooth_sigma
         )
+        p_gt_2_adj = gaussian_filter(
+            np.clip(p_gt_2 * (1.0 + clim_weight * clim_norm), 0.0, 1.0), sigma=smooth_sigma
+        )
         p_gt_3_adj = gaussian_filter(
             np.clip(p_gt_3 * (1.0 + clim_weight * clim_norm), 0.0, 1.0), sigma=smooth_sigma
         )
 
-        possible = (p_gt_1_adj > 0.40) | (p_gt_3_adj > 0.30)
-        likely = (p_gt_1_adj > 0.80) | (p_gt_3_adj > 0.50)
+        possible = (p_gt_1_adj > 0.60) | (p_gt_3_adj > 0.50)
+        likely = (p_gt_2_adj > 0.50) | (p_gt_3_adj > 0.80)
 
         category = np.zeros(ref_lats.shape, dtype=np.int32)
         category[possible] = 1
