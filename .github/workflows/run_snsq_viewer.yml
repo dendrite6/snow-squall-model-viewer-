@@ -147,10 +147,14 @@ jobs:
           find docs -maxdepth 4 \( -name 'manifest_*.json' -o -type d \) | sort || true
           python -u -c '
           import glob, json, os, sys
-          paths = sorted(glob.glob("docs/manifest_*.json"))
+          raw_paths = glob.glob("docs/manifest_*.json") + glob.glob("manifest_*.json")
+          by_name = {}
+          for p in sorted(raw_paths):
+              by_name.setdefault(os.path.basename(p), p)
+          paths = [by_name[k] for k in sorted(by_name)]
           print("[INFO] Matched fragments:", paths, flush=True)
           if not paths:
-              print("[ERROR] No docs/manifest_*.json fragments found after artifact download.", file=sys.stderr, flush=True)
+              print("[ERROR] No manifest_*.json fragments found after artifact download.", file=sys.stderr, flush=True)
               sys.exit(1)
           by_file = {}
           existing_path = "docs/manifest.json"
@@ -168,10 +172,12 @@ jobs:
               with open(p, "r", encoding="utf-8") as f:
                   by_file[name] = {"file": name, "data": json.load(f)}
           merged = {"manifests": [by_file[k] for k in sorted(by_file)]}
+          os.makedirs("docs", exist_ok=True)
           with open(existing_path, "w", encoding="utf-8") as f:
               json.dump(merged, f, indent=2)
           print("[INFO] Wrote docs/manifest.json with", len(merged["manifests"]), "fragments", flush=True)
           '
+          rm -f manifest_*.json
       - name: Commit and push deterministic & ensemble maps
         run: |
           git config user.name "github-actions[bot]"
@@ -317,7 +323,11 @@ jobs:
         run: |
           python -u -c '
           import glob, json, os, sys
-          paths = sorted(glob.glob("docs/manifest_outlook_*.json"))
+          raw_paths = glob.glob("docs/manifest_outlook_*.json") + glob.glob("manifest_outlook_*.json")
+          by_name = {}
+          for p in sorted(raw_paths):
+              by_name.setdefault(os.path.basename(p), p)
+          paths = [by_name[k] for k in sorted(by_name)]
           print("[INFO] Matched outlook fragments:", paths, flush=True)
           if not paths:
               print("[ERROR] No outlook manifest fragments found.", file=sys.stderr, flush=True)
@@ -325,20 +335,25 @@ jobs:
           by_file = {}
           existing_path = "docs/manifest.json"
           if os.path.isfile(existing_path):
-              with open(existing_path, "r", encoding="utf-8") as f:
-                  prev = json.load(f)
-              for item in prev.get("manifests", []):
-                  if isinstance(item, dict) and item.get("file"):
-                      by_file[item["file"]] = item
+              try:
+                  with open(existing_path, "r", encoding="utf-8") as f:
+                      prev = json.load(f)
+                  for item in prev.get("manifests", []):
+                      if isinstance(item, dict) and item.get("file"):
+                          by_file[item["file"]] = item
+              except Exception as exc:
+                  print(f"[WARN] Could not read existing manifest.json: {exc}", flush=True)
           for p in paths:
               name = os.path.basename(p)
               with open(p, "r", encoding="utf-8") as f:
                   by_file[name] = {"file": name, "data": json.load(f)}
           merged = {"manifests": [by_file[k] for k in sorted(by_file)]}
+          os.makedirs("docs", exist_ok=True)
           with open(existing_path, "w", encoding="utf-8") as f:
               json.dump(merged, f, indent=2)
           print("[INFO] Updated docs/manifest.json with", len(merged["manifests"]), "fragments", flush=True)
           '
+          rm -f manifest_outlook_*.json
       - name: Commit and push outlook maps
         run: |
           git config user.name "github-actions[bot]"
