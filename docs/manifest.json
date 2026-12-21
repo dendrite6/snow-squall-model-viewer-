@@ -3,7 +3,7 @@
     {
       "file": "manifest_deterministic.json",
       "data": {
-        "updated_utc": "2026-12-21 17:02 UTC",
+        "updated_utc": "2026-12-21 19:04 UTC",
         "synoptic_reference_utc": "2026-12-21 12:00 UTC",
         "ensemble_24hr_step_offsets_hours": [
           0,
@@ -161,7 +161,7 @@
     {
       "file": "manifest_ensemble_f000.json",
       "data": {
-        "updated_utc": "2026-12-21 17:15 UTC",
+        "updated_utc": "2026-12-21 19:16 UTC",
         "synoptic_reference_utc": "2026-12-21 12:00 UTC",
         "ensemble_24hr_step_offsets_hours": [
           0
@@ -180,7 +180,7 @@
     {
       "file": "manifest_ensemble_f012.json",
       "data": {
-        "updated_utc": "2026-12-21 17:15 UTC",
+        "updated_utc": "2026-12-21 19:28 UTC",
         "synoptic_reference_utc": "2026-12-21 12:00 UTC",
         "ensemble_24hr_step_offsets_hours": [
           12
@@ -199,7 +199,7 @@
     {
       "file": "manifest_ensemble_f024.json",
       "data": {
-        "updated_utc": "2026-12-21 17:33 UTC",
+        "updated_utc": "2026-12-21 19:33 UTC",
         "synoptic_reference_utc": "2026-12-21 12:00 UTC",
         "ensemble_24hr_step_offsets_hours": [
           24
@@ -218,7 +218,7 @@
     {
       "file": "manifest_ensemble_f036.json",
       "data": {
-        "updated_utc": "2026-12-21 17:34 UTC",
+        "updated_utc": "2026-12-21 19:25 UTC",
         "synoptic_reference_utc": "2026-12-21 12:00 UTC",
         "ensemble_24hr_step_offsets_hours": [
           36
