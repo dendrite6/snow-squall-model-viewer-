@@ -1,5 +1,3 @@
-
-100%
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -320,6 +318,7 @@
         <ul>
           <li><strong>Deterministic &amp; Composites:</strong> Hourly HRRR (0–48h) and RRFS (0–84h) SNSQ + MSLP maps, 24-hr max composites, and full-runtime max composites.</li>
           <li><strong>REFS 24-hr Ensemble:</strong> Ensemble mean, max, and exceedance probabilities (&gt;0.5, &gt;1.0, &gt;2.0, &gt;3.0, &gt;5.0) stepped every 12 hours up to +60 hours.</li>
+          <li><strong>Snow Squall Outlooks:</strong> Day 1 and Day 2 outlook maps combining deterministic, REFS, and warning climatology.</li>
         </ul>
       </div>
     </section>
@@ -353,10 +352,35 @@
       resetViewBtn: document.getElementById("resetViewBtn")
     };
 
+    function normalizeMapUrl(rawPath) {
+      let clean = String(rawPath || "").trim().replace(/^\/+/, "");
+      if (clean.startsWith("docs/")) {
+        clean = clean.slice("docs/".length);
+      }
+      return clean;
+    }
+
     function parseMapPath(relPath) {
-      const clean = relPath.replace(/^\/+/, "");
+      const clean = normalizeMapUrl(relPath);
       const parts = clean.split("/");
       const filename = parts[parts.length - 1] || clean;
+
+      // Support outlook paths such as:
+      // - maps/outlook/manual/outlook/20261221_18Z/snow_squall_outlook_day1_2026122118.png
+      // - maps/outlook/18z/20261221_18Z/snow_squall_outlook_day1_2026122118.png
+      if (parts[0] === "maps" && parts[1] === "outlook") {
+        const slug = parts[2] || "default";
+        const runMatch = clean.match(/(\d{8}_\d{2}Z)/i);
+        const runDir = runMatch ? `${runMatch[1]} (${slug})` : slug;
+        let category = "outlook";
+        if (filename.includes("day1")) category = "day1";
+        else if (filename.includes("day2")) category = "day2";
+
+        const sortHour = filename.includes("day1") ? 12 : filename.includes("day2") ? 36 : 9990;
+        const label = filename.replace(/\.png$/i, "");
+        return { relPath: clean, model: "outlook", runDir, category, sortHour, label };
+      }
+
       const model = parts[1] || "other";
       const runDir = parts[2] || "default";
       const subDir = parts.length >= 5 ? parts[3] : "composite";
@@ -390,6 +414,48 @@
       }
 
       return { relPath: clean, model, runDir, category, sortHour, label };
+    }
+
+    function extractMapEntries(payload) {
+      const entries = [];
+      const pushMaps = (arr) => {
+        if (!Array.isArray(arr)) return;
+        for (const item of arr) {
+          if (typeof item === "string") {
+            entries.push(item);
+          } else if (item && typeof item === "object") {
+            const p = item.path || item.file || item.url || item.relPath;
+            if (p) entries.push(p);
+          }
+        }
+      };
+
+      if (payload && Array.isArray(payload.manifests)) {
+        for (const frag of payload.manifests) {
+          const data = frag && typeof frag === "object" ? frag.data : null;
+          if (data && typeof data === "object") {
+            pushMaps(data.maps);
+          }
+        }
+      }
+      if (payload && Array.isArray(payload.maps)) {
+        pushMaps(payload.maps);
+      }
+      return [...new Set(entries.map(normalizeMapUrl).filter(Boolean))];
+    }
+
+    function extractLatestMetadata(payload) {
+      let updated = payload?.updated_utc || "";
+      let synRef = payload?.synoptic_reference_utc || "";
+      if (Array.isArray(payload?.manifests)) {
+        for (const frag of payload.manifests) {
+          const d = frag?.data;
+          if (!d || typeof d !== "object") continue;
+          if (d.updated_utc && (!updated || d.updated_utc > updated)) updated = d.updated_utc;
+          if (d.synoptic_reference_utc && (!synRef || d.synoptic_reference_utc > synRef)) synRef = d.synoptic_reference_utc;
+        }
+      }
+      return { updated, synRef };
     }
 
     function applyTransform() {
@@ -542,13 +608,14 @@
         const res = await fetch("manifest.json", { cache: "no-store" });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        const rawMaps = Array.isArray(data.maps) ? data.maps : [];
+        const rawMaps = extractMapEntries(data);
         state.maps = rawMaps.map(parseMapPath);
 
+        const meta = extractLatestMetadata(data);
         el.manifestMeta.textContent =
-          `Updated: ${data.updated_utc || "N/A"} | Synoptic Ref: ${data.synoptic_reference_utc || "N/A"} | Maps: ${state.maps.length}`;
+          `Updated: ${meta.updated || "N/A"} | Synoptic Ref: ${meta.synRef || "N/A"} | Maps: ${state.maps.length}`;
 
-        const preferredOrder = ["refs_ensemble", "hrrr", "rrfs"];
+        const preferredOrder = ["outlook", "refs_ensemble", "hrrr", "rrfs"];
         const models = [...new Set(state.maps.map((x) => x.model))].sort((a, b) => {
           const ia = preferredOrder.indexOf(a);
           const ib = preferredOrder.indexOf(b);
