@@ -70,6 +70,7 @@ MAP_EXTENT = [-122.0, -66.0, 29.0, 49.0]
 
 # Curated reference cities for haloed labels (lon, lat)
 CONUS_CITIES = {
+    # Existing cities
     "Buffalo": (-78.8784, 42.8864),
     "Cleveland": (-81.6944, 41.4993),
     "Detroit": (-83.0458, 42.3314),
@@ -84,6 +85,33 @@ CONUS_CITIES = {
     "Chicago": (-87.6298, 41.8781),
     "Minneapolis": (-93.2650, 44.9778),
     "Denver": (-104.9903, 39.7392),
+    # Northern Plains
+    "Fargo": (-96.7898, 46.8772),
+    "Bismarck": (-100.7837, 46.8083),
+    "Sioux Falls": (-96.7311, 43.5446),
+    "Rapid City": (-103.2310, 44.0805),
+    "Omaha": (-95.9980, 41.2565),
+    "Des Moines": (-93.6091, 41.5868),
+    # Midwest
+    "Milwaukee": (-87.9065, 43.0389),
+    "Madison": (-89.4012, 43.0731),
+    "Green Bay": (-88.0198, 44.5133),
+    "Grand Rapids": (-85.6681, 42.9634),
+    "Duluth": (-92.1005, 46.7867),
+    "Kansas City": (-94.5786, 39.0997),
+    "St. Louis": (-90.1994, 38.6270),
+    # Ohio Valley
+    "Indianapolis": (-86.1581, 39.7684),
+    "Columbus": (-82.9988, 39.9612),
+    "Cincinnati": (-84.5120, 39.1031),
+    "Louisville": (-85.7585, 38.2527),
+    "Charleston": (-81.6326, 38.3498),
+    "Toledo": (-83.5379, 41.6528),
+    # Mid-Atlantic
+    "Philadelphia": (-75.1652, 39.9526),
+    "Baltimore": (-76.6122, 39.2904),
+    "Washington": (-77.0369, 38.9072),
+    "Richmond": (-77.4360, 37.5407),
 }
 
 # Deterministic synoptic model definitions
