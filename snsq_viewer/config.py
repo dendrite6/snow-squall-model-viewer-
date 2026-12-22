@@ -19,25 +19,9 @@ SNSQ_RH_MIN_PCT = 60.0
 SNSQ_WET_BULB_MAX_C = 1.0
 SNSQ_TEMP_MAX_C = 1.5
 
-# SNSQ discrete bounds & colors
+# SNSQ discrete bounds & colors (blue -> purple -> pink)
 SNSQ_BOUNDS = [0.0, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 7.0, 10.0]
 SNSQ_COLORS = [
-    "#FFFFFF",
-    "#E0F3F8",
-    "#ABD9E9",
-    "#74ADD1",
-    "#4575B4",
-    "#FEE090",
-    "#FDAE61",
-    "#F46D43",
-    "#D73027",
-    "#A50026",
-]
-
-# Probability color palette and thresholds (10% steps):
-# 0-50%: light -> dark blue; 50-90%: purples; 90-100%: pink
-PROB_BOUNDS = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
-PROB_COLORS = [
     "#FFFFFF",
     "#DCEAF7",
     "#9ECAE1",
@@ -48,6 +32,21 @@ PROB_COLORS = [
     "#756BB1",
     "#54278F",
     "#F472B6",
+]
+
+# Probability color palette and thresholds (blue -> yellow/orange -> red)
+PROB_BOUNDS = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+PROB_COLORS = [
+    "#FFFFFF",
+    "#E0F3F8",
+    "#ABD9E9",
+    "#74ADD1",
+    "#4575B4",
+    "#FEE090",
+    "#FDAE61",
+    "#F46D43",
+    "#D73027",
+    "#A50026",
 ]
 
 # Snow Squall Outlook (00Z-only, Day 1 & Day 2 12Z-12Z windows)
