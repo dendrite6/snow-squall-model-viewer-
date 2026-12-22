@@ -102,18 +102,15 @@
     {
       "file": "manifest_outlook_manual.json",
       "data": {
-        "updated_utc": "2026-12-22 11:59 UTC",
-        "synoptic_reference_utc": "2026-12-22 06:00 UTC",
+        "updated_utc": "2026-12-22 17:27 UTC",
+        "synoptic_reference_utc": "2026-12-22 12:00 UTC",
         "ensemble_24hr_step_offsets_hours": [
           0,
           12,
           24,
           36
         ],
-        "maps": [
-          "maps/outlook/manual/outlook/20261222_06Z/snow_squall_outlook_day1_2026122206.png",
-          "maps/outlook/manual/outlook/20261222_06Z/snow_squall_outlook_day2_2026122206.png"
-        ]
+        "maps": []
       }
     }
   ]
