@@ -102,6 +102,16 @@ def _collect_pngs(base_dir: str, docs_root: str = "docs") -> list[str]:
     return found
 
 
+def _to_docs_rel_pngs(paths: list[str] | None, docs_root: str = "docs") -> list[str]:
+    if not paths:
+        return []
+    rel = []
+    for p in paths:
+        if isinstance(p, str) and p.endswith(".png"):
+            rel.append(os.path.relpath(p, docs_root).replace("\\", "/"))
+    return rel
+
+
 def _load_json_safe(path: str) -> dict | None:
     if not os.path.isfile(path) or os.path.getsize(path) == 0:
         return None
@@ -227,9 +237,17 @@ def main():
             run_data = run_deterministic_model(model_key, explicit_init_dt=explicit_dt)
             if run_data is not None:
                 det_runs[model_key] = run_data
-                generate_deterministic_plots(run_data, out_root=args.out_dir)
-                m_dir = os.path.join(args.out_dir, model_key, run_data["init_dt"].strftime("%Y%m%d_%HZ"))
-                generated_files.extend(_collect_pngs(m_dir))
+                plot_paths = generate_deterministic_plots(run_data, out_root=args.out_dir)
+                rel_plots = _to_docs_rel_pngs(plot_paths)
+                if rel_plots:
+                    generated_files.extend(rel_plots)
+                else:
+                    init_tag = run_data["init_dt"].strftime("%Y%m%d_%HZ")
+                    m_dir = os.path.join(args.out_dir, model_key, init_tag)
+                    found = _collect_pngs(m_dir)
+                    if not found:
+                        found = _collect_pngs(os.path.join(args.out_dir, model_key))
+                    generated_files.extend(found)
                 _write_manifest(args.manifest_path, ref_dt, generated_files, offsets)
             plt.close("all")
             gc.collect()
@@ -249,10 +267,14 @@ def main():
             include_deterministic=args.include_deterministic,
         )
         for ens_win in ens_windows:
-            generate_refs_ensemble_plots(ens_win, out_root=args.out_dir)
-            step_tag = f"f{ens_win['start_offset_hr']:03d}_f{ens_win['end_offset_hr']:03d}"
-            e_dir = os.path.join(args.out_dir, "refs_ensemble", ref_dt.strftime("%Y%m%d_%HZ"), step_tag)
-            generated_files.extend(_collect_pngs(e_dir))
+            plot_paths = generate_refs_ensemble_plots(ens_win, out_root=args.out_dir)
+            rel_plots = _to_docs_rel_pngs(plot_paths)
+            if rel_plots:
+                generated_files.extend(rel_plots)
+            else:
+                step_tag = f"f{ens_win['start_offset_hr']:03d}_f{ens_win['end_offset_hr']:03d}"
+                e_dir = os.path.join(args.out_dir, "refs_ensemble", ref_dt.strftime("%Y%m%d_%HZ"), step_tag)
+                generated_files.extend(_collect_pngs(e_dir))
             _write_manifest(args.manifest_path, ref_dt, generated_files, offsets)
             plt.close("all")
             gc.collect()
@@ -271,17 +293,21 @@ def main():
         )
         init_tag = ref_dt.strftime("%Y%m%d_%HZ")
         for olk in outlooks:
-            generate_snow_squall_outlook_plots(olk, out_root=outlook_out_root)
-            candidates = [
-                os.path.join(outlook_out_root, "outlook", init_tag),
-                os.path.join(outlook_out_root, init_tag),
-            ]
-            seen = set()
-            for cand in candidates:
-                norm = os.path.abspath(cand)
-                if norm not in seen and os.path.isdir(cand):
-                    seen.add(norm)
-                    generated_files.extend(_collect_pngs(cand))
+            plot_paths = generate_snow_squall_outlook_plots(olk, out_root=outlook_out_root)
+            rel_plots = _to_docs_rel_pngs(plot_paths)
+            if rel_plots:
+                generated_files.extend(rel_plots)
+            else:
+                candidates = [
+                    os.path.join(outlook_out_root, "outlook", init_tag),
+                    os.path.join(outlook_out_root, init_tag),
+                ]
+                seen = set()
+                for cand in candidates:
+                    norm = os.path.abspath(cand)
+                    if norm not in seen and os.path.isdir(cand):
+                        seen.add(norm)
+                        generated_files.extend(_collect_pngs(cand))
             _write_manifest(args.manifest_path, ref_dt, generated_files, offsets)
             plt.close("all")
             gc.collect()
