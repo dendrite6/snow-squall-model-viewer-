@@ -65,8 +65,8 @@ OUTLOOK_COLORS = [
 ]
 OUTLOOK_BOUNDS = [-0.5, 0.5, 1.5, 2.5]
 
-# Domain extent (lon_min, lon_max, lat_min, lat_max)
-MAP_EXTENT = [-122.0, -66.0, 34.0, 49.0]
+# Domain extent (lon_min, lon_max, lat_min, lat_max) — extends south to northern Florida
+MAP_EXTENT = [-122.0, -66.0, 29.0, 49.0]
 
 # Curated reference cities for haloed labels (lon, lat)
 CONUS_CITIES = {
