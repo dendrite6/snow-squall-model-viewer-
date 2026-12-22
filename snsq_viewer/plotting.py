@@ -22,8 +22,14 @@ from .config import (
     SNSQ_COLORS,
 )
 
-SNSQ_CMAP = ListedColormap(SNSQ_COLORS)
-SNSQ_NORM = BoundaryNorm(SNSQ_BOUNDS, SNSQ_CMAP.N)
+SNSQ_MIN_PLOT = 0.25
+
+# Exclude the 0.0-0.25 bin so values below 0.25 are not plotted
+SNSQ_PLOT_BOUNDS = [b for b in SNSQ_BOUNDS if b >= SNSQ_MIN_PLOT]
+SNSQ_PLOT_COLORS = SNSQ_COLORS[1:] if len(SNSQ_COLORS) == len(SNSQ_BOUNDS) - 1 else SNSQ_COLORS
+SNSQ_CMAP = ListedColormap(SNSQ_PLOT_COLORS)
+SNSQ_CMAP.set_under("none")
+SNSQ_NORM = BoundaryNorm(SNSQ_PLOT_BOUNDS, SNSQ_CMAP.N)
 
 PROB_CMAP = ListedColormap(PROB_COLORS)
 PROB_NORM = BoundaryNorm(PROB_BOUNDS, PROB_CMAP.N)
@@ -165,12 +171,15 @@ def plot_snsq_grid(
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
     fig, ax = _base_map_axes()
     plotted = _sanitize_for_plot(snsq_grid, sigma=sigma)
+    plotted_data = np.ma.getdata(plotted)
+    plotted_mask = np.ma.getmaskarray(plotted) | (plotted_data < SNSQ_MIN_PLOT)
+    plotted = np.ma.masked_where(plotted_mask, plotted_data)
 
     cs = ax.contourf(
         lons,
         lats,
         plotted,
-        levels=SNSQ_BOUNDS,
+        levels=SNSQ_PLOT_BOUNDS,
         cmap=SNSQ_CMAP,
         norm=SNSQ_NORM,
         transform=ccrs.PlateCarree(),
@@ -193,10 +202,10 @@ def plot_snsq_grid(
         pad=0.05,
         shrink=0.78,
         aspect=42,
-        ticks=SNSQ_BOUNDS[:-1],
+        ticks=SNSQ_PLOT_BOUNDS[:-1],
     )
     cbar.set_label(
-        "Snow Squall Parameter (unitless; RH < 60% & Tw > 1°C masked)",
+        "Snow Squall Parameter (unitless; < 0.25, RH < 60% & Tw > 1°C masked)",
         fontsize=9.5,
         weight="bold",
     )
