@@ -17,9 +17,11 @@ from .config import (
     OUTLOOK_CORE_MASK_THRESH,
     OUTLOOK_FINAL_SMOOTH_SIGMA,
     OUTLOOK_HIGH_MASK_THRESH,
+    OUTLOOK_INCLUDE_DETERMINISTIC,
     OUTLOOK_INIT_HOUR,
     OUTLOOK_LIKELY_THRESH,
     OUTLOOK_MAX_BOOSTED_PROB,
+    OUTLOOK_MEMBERS,
     OUTLOOK_NEG_CLIM_WEIGHT,
     OUTLOOK_POSSIBLE_THRESH,
     OUTLOOK_PROB_FLOOR_FOR_BOOST,
@@ -266,29 +268,78 @@ def classify_outlook_categories(
     return cats
 
 
+def _extract_grid_and_probs(
+    det_runs: dict | None,
+    member_probs_by_window: dict[str, np.ndarray] | None,
+    lons: np.ndarray | None,
+    lats: np.ndarray | None,
+) -> tuple[np.ndarray, np.ndarray, dict[str, np.ndarray]]:
+    """Resolve target grid coordinates and per-window raw probabilities from det_runs or overrides."""
+    probs = dict(member_probs_by_window or {})
+    grid_lons, grid_lats = lons, lats
+
+    if isinstance(det_runs, dict) and det_runs:
+        for run in det_runs.values():
+            if not isinstance(run, dict):
+                continue
+            if grid_lons is None and "lons" in run:
+                grid_lons = np.asarray(run["lons"], dtype=np.float32)
+            if grid_lats is None and "lats" in run:
+                grid_lats = np.asarray(run["lats"], dtype=np.float32)
+            for key in ("member_probs_by_window", "outlook_probs_by_window"):
+                if isinstance(run.get(key), dict):
+                    for day_tag, arr in run[key].items():
+                        probs.setdefault(day_tag, np.asarray(arr, dtype=np.float32))
+
+    if grid_lons is None or grid_lats is None:
+        lon_min, lon_max, lat_min, lat_max = MAP_EXTENT
+        grid_lons, grid_lats = np.meshgrid(
+            np.linspace(lon_min, lon_max, 560),
+            np.linspace(lat_min, lat_max, 240),
+        )
+
+    return np.asarray(grid_lons, dtype=np.float32), np.asarray(grid_lats, dtype=np.float32), probs
+
+
 def build_snow_squall_outlooks(
     init_dt: datetime,
-    lons: np.ndarray,
-    lats: np.ndarray,
-    member_probs_by_window: dict[str, np.ndarray],
-    n_members: int,
+    lons: np.ndarray | None = None,
+    lats: np.ndarray | None = None,
+    member_probs_by_window: dict[str, np.ndarray] | None = None,
+    n_members: int | None = None,
     clim_dir: str = OUTLOOK_CLIM_DIR,
     det_runs: dict | list | None = None,
+    members: list[str] | None = None,
+    include_deterministic: bool = OUTLOOK_INCLUDE_DETERMINISTIC,
+    force_hour: bool = False,
+    allow_refetch: bool = False,
     **kwargs,
 ) -> list[dict]:
-    """Build Day 1 and Day 2 00Z-only snow squall outlook products."""
-    _ = det_runs, kwargs  # Preserved for update_viewer.py compatibility
-    if init_dt.hour != OUTLOOK_INIT_HOUR:
+    """Build Day 1 and Day 2 snow squall outlook products (00Z by default, or forced)."""
+    _ = allow_refetch, kwargs
+    if init_dt.hour != OUTLOOK_INIT_HOUR and not force_hour:
         return []
 
+    det_dict = det_runs if isinstance(det_runs, dict) else None
+    grid_lons, grid_lats, probs_by_window = _extract_grid_and_probs(
+        det_dict, member_probs_by_window, lons, lats
+    )
+
+    resolved_members = list(members) if members is not None else list(OUTLOOK_MEMBERS)
+    resolved_n_members = (
+        int(n_members)
+        if n_members is not None
+        else len(resolved_members) + (2 if include_deterministic else 0)
+    )
+
     src_lons, src_lats, clim_norm = load_climatology_footprint(clim_dir=clim_dir)
-    clim_on_grid = regrid_climatology_to_target(src_lons, src_lats, clim_norm, lons, lats)
+    clim_on_grid = regrid_climatology_to_target(src_lons, src_lats, clim_norm, grid_lons, grid_lats)
     clim_smooth = gaussian_filter(clim_on_grid, sigma=OUTLOOK_SMOOTH_SIGMA)
-    weight_field = compute_outlook_weight_field(clim_smooth, lons, lats)
+    weight_field = compute_outlook_weight_field(clim_smooth, grid_lons, grid_lats)
 
     outputs: list[dict] = []
     for day_tag, start_hr, end_hr, day_label in OUTLOOK_WINDOWS:
-        raw_prob = member_probs_by_window.get(day_tag)
+        raw_prob = probs_by_window.get(day_tag)
         if raw_prob is None:
             continue
 
@@ -302,14 +353,14 @@ def build_snow_squall_outlooks(
                 "init_dt": init_dt,
                 "valid_start": init_dt + timedelta(hours=start_hr),
                 "valid_end": init_dt + timedelta(hours=end_hr),
-                "lons": lons,
-                "lats": lats,
+                "lons": grid_lons,
+                "lats": grid_lats,
                 "raw_prob": raw_prob,
                 "clim_smooth": clim_smooth,
                 "weight_field": weight_field,
                 "weighted_prob": weighted_prob,
                 "category": category,
-                "n_members": n_members,
+                "n_members": resolved_n_members,
             }
         )
     return outputs
