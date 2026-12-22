@@ -1,351 +1,312 @@
 from datetime import datetime, timedelta
 import glob
 import os
+import shutil
 import tempfile
 import zipfile
 import numpy as np
-from scipy.ndimage import gaussian_filter
+from scipy.interpolate import RegularGridInterpolator
+from scipy.ndimage import distance_transform_edt, gaussian_filter
 
 from .config import (
+    MAP_EXTENT,
+    OUTLOOK_BASE_SIGMA,
+    OUTLOOK_BOOST_GATE_WIDTH,
     OUTLOOK_CLIM_DIR,
     OUTLOOK_CLIM_WEIGHT,
-    OUTLOOK_INCLUDE_DETERMINISTIC,
+    OUTLOOK_CORE_MASK_THRESH,
+    OUTLOOK_FINAL_SMOOTH_SIGMA,
+    OUTLOOK_HIGH_MASK_THRESH,
     OUTLOOK_INIT_HOUR,
-    OUTLOOK_MEMBERS,
+    OUTLOOK_LIKELY_THRESH,
+    OUTLOOK_MAX_BOOSTED_PROB,
+    OUTLOOK_NEG_CLIM_WEIGHT,
+    OUTLOOK_POSSIBLE_THRESH,
+    OUTLOOK_PROB_FLOOR_FOR_BOOST,
     OUTLOOK_SMOOTH_SIGMA,
     OUTLOOK_WINDOWS,
-    REFS_MEMBERS,
+    OUTLOOK_ZERO_BUFFER_MILES,
+    OUTLOOK_ZERO_BUFFER_TAPER_MILES,
 )
-from .ensemble import _det_window_max, _regrid_to_ref, _try_refs_member_grid_cached, clear_ensemble_caches
-
-HRRR_ENSEMBLE_MAX_FXX = 48
-ALLOWED_OUTLOOK_HOURS = (0, 6)
-_DET_NAME_TO_KEY = {
-    "HRRR": "hrrr",
-    "HREF": "hrrr",
-    "RRFS": "rrfs",
-}
 
 
-def _hrrr_valid_for_window(
-    det_runs: dict[str, dict] | None,
-    start_fxx: int,
-    end_fxx: int,
-    max_fxx: int = HRRR_ENSEMBLE_MAX_FXX,
-) -> bool:
-    if start_fxx >= max_fxx or end_fxx > max_fxx:
-        return False
-    if not isinstance(det_runs, dict):
-        return False
-    hrrr_run = det_runs.get("hrrr")
-    if not hrrr_run:
-        return False
-    steps = hrrr_run.get("steps") or {}
-    return any(0 <= int(fxx) <= max_fxx for fxx in steps.keys())
+def _smoothstep(edge0: float, edge1: float, x: np.ndarray) -> np.ndarray:
+    arr = np.asarray(x, dtype=np.float32)
+    if edge1 <= edge0:
+        return (arr >= edge1).astype(np.float32)
+    t = np.clip((arr - edge0) / (edge1 - edge0), 0.0, 1.0)
+    return (t * t * (3.0 - 2.0 * t)).astype(np.float32)
 
 
-def _rasterize_warning_shapefiles(
-    lons: np.ndarray,
-    lats: np.ndarray,
-    clim_dir: str = OUTLOOK_CLIM_DIR,
+def distance_miles_from_mask(
+    mask: np.ndarray,
+    grid_lons: np.ndarray,
+    grid_lats: np.ndarray,
 ) -> np.ndarray:
-    freq = np.zeros(lats.shape, dtype=np.float32)
-    if not clim_dir or not os.path.isdir(clim_dir):
-        return freq
+    """Approximate local distance (miles) from True cells on a lon/lat mesh."""
+    mask_bool = np.asarray(mask, dtype=bool)
+    if not np.any(mask_bool):
+        return np.full(mask_bool.shape, np.inf, dtype=np.float32)
 
+    lat_mean = float(np.nanmean(grid_lats))
+    lon_vals = np.unique(np.round(grid_lons[0, :], 8))
+    lat_vals = np.unique(np.round(grid_lats[:, 0], 8))
+
+    dlon = float(np.median(np.diff(lon_vals))) if len(lon_vals) > 1 else 0.1
+    dlat = float(np.median(np.diff(lat_vals))) if len(lat_vals) > 1 else 0.1
+
+    miles_per_deg_lat = 68.97
+    miles_per_deg_lon = 69.17 * np.cos(np.deg2rad(lat_mean))
+
+    sampling = (abs(dlat) * miles_per_deg_lat, abs(dlon) * miles_per_deg_lon)
+    return distance_transform_edt(~mask_bool, sampling=sampling).astype(np.float32)
+
+
+def compute_outlook_weight_field(
+    clim_norm: np.ndarray,
+    grid_lons: np.ndarray,
+    grid_lats: np.ndarray,
+    pos_weight: float = OUTLOOK_CLIM_WEIGHT,
+    neg_weight: float = OUTLOOK_NEG_CLIM_WEIGHT,
+    base_sigma: float = OUTLOOK_BASE_SIGMA,
+    core_thresh: float = OUTLOOK_CORE_MASK_THRESH,
+    high_thresh: float = OUTLOOK_HIGH_MASK_THRESH,
+    buffer_miles: float = OUTLOOK_ZERO_BUFFER_MILES,
+    buffer_taper_miles: float = OUTLOOK_ZERO_BUFFER_TAPER_MILES,
+    final_smooth_sigma: float = OUTLOOK_FINAL_SMOOTH_SIGMA,
+) -> np.ndarray:
+    """Compute a symmetric signed climatology weight field with a ~75-mi neutral halo."""
+    base = np.nan_to_num(
+        np.asarray(clim_norm, dtype=np.float32),
+        nan=0.0,
+        posinf=1.0,
+        neginf=0.0,
+    )
+    base = np.clip(base, 0.0, 1.0)
+    clim_s = gaussian_filter(base, sigma=base_sigma) if base_sigma > 0 else base
+
+    # Baseline negative suppression outside active warning climatology
+    to_zero = _smoothstep(core_thresh * 0.5, core_thresh * 2.5, clim_s)
+    signed = neg_weight * (1.0 - to_zero)
+
+    # Positive boost inside historical warning cores (reaches up to +pos_weight)
+    to_pos = _smoothstep(core_thresh, high_thresh, clim_s)
+    pos_curve = pos_weight * np.power(clim_s, 0.45)
+    signed = signed + to_pos * pos_curve
+
+    # Manual ~75-mile 0.0 buffer around active cores with smoothstep outer feather
+    core_mask = clim_s >= core_thresh
+    dist_mi = distance_miles_from_mask(core_mask, grid_lons, grid_lats)
+    halo_factor = 1.0 - _smoothstep(
+        buffer_miles,
+        buffer_miles + max(buffer_taper_miles, 1e-3),
+        dist_mi,
+    )
+    negative_part = np.minimum(signed, 0.0)
+    lifted_negative = negative_part * (1.0 - halo_factor)
+    signed = np.where(signed < 0.0, lifted_negative, signed)
+
+    # Extra smoothing across the combined field to feather edges without cliffs
+    if final_smooth_sigma > 0:
+        signed = gaussian_filter(signed, sigma=final_smooth_sigma)
+
+    signed = np.nan_to_num(signed, nan=0.0)
+    return np.clip(signed, neg_weight, pos_weight).astype(np.float32)
+
+
+def load_climatology_footprint(
+    clim_dir: str = OUTLOOK_CLIM_DIR,
+    extent: list[float] | tuple[float, float, float, float] = MAP_EXTENT,
+    nx: int = 560,
+    ny: int = 240,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Load warning shapefiles or wwa_*.zip archives and return (lons, lats, clim_norm)."""
+    lon_min, lon_max, lat_min, lat_max = extent
+    grid_lons, grid_lats = np.meshgrid(
+        np.linspace(lon_min, lon_max, nx),
+        np.linspace(lat_min, lat_max, ny),
+    )
+    clim_counts = np.zeros((ny, nx), dtype=np.float32)
+
+    if not os.path.isdir(clim_dir):
+        return grid_lons, grid_lats, clim_counts
+
+    tmp_extract = tempfile.mkdtemp(prefix="snsq_wwa_")
     try:
-        import shapefile
-        from matplotlib.path import Path
-    except Exception:
-        return freq
+        zip_files = sorted(glob.glob(os.path.join(clim_dir, "**", "wwa_*.zip"), recursive=True))
+        for zp in zip_files:
+            stem = os.path.splitext(os.path.basename(zp))[0]
+            out_sub = os.path.join(tmp_extract, stem)
+            os.makedirs(out_sub, exist_ok=True)
+            with zipfile.ZipFile(zp, "r") as zf:
+                zf.extractall(out_sub)
 
-    lon_min, lon_max = float(np.min(lons)), float(np.max(lons))
-    lat_min, lat_max = float(np.min(lats)), float(np.max(lats))
-    pts = np.column_stack([lons.ravel(), lats.ravel()])
+        shp_files = sorted(glob.glob(os.path.join(clim_dir, "**", "*.shp"), recursive=True))
+        shp_files.extend(sorted(glob.glob(os.path.join(tmp_extract, "**", "*.shp"), recursive=True)))
 
-    shp_paths: list[str] = []
-    temp_dirs: list[tempfile.TemporaryDirectory] = []
+        if shp_files:
+            try:
+                import geopandas as gpd
+                import pandas as pd
+                from shapely.geometry import box
+                from rasterio import features
+                from affine import Affine
 
-    for zip_path in sorted(glob.glob(os.path.join(clim_dir, "*.zip"))):
-        if "(1)." in os.path.basename(zip_path):
-            continue
-        tdir = tempfile.TemporaryDirectory()
-        temp_dirs.append(tdir)
-        try:
-            with zipfile.ZipFile(zip_path, "r") as zf:
-                zf.extractall(tdir.name)
-            shp_paths.extend(glob.glob(os.path.join(tdir.name, "*.shp")))
-        except Exception:
-            continue
+                domain_poly = box(lon_min, lat_min, lon_max, lat_max)
+                transform = Affine.translation(lon_min, lat_max) * Affine.scale(
+                    (lon_max - lon_min) / nx,
+                    -(lat_max - lat_min) / ny,
+                )
 
-    shp_paths.extend(sorted(glob.glob(os.path.join(clim_dir, "*.shp"))))
+                gdfs = []
+                for path in shp_files:
+                    gdf = gpd.read_file(path)
+                    if gdf.empty:
+                        continue
+                    if gdf.crs is None:
+                        gdf = gdf.set_crs("EPSG:4326")
+                    else:
+                        gdf = gdf.to_crs("EPSG:4326")
+                    gdf = gdf[gdf.geometry.notnull() & ~gdf.geometry.is_empty]
+                    gdf = gdf[gdf.intersects(domain_poly)]
+                    if not gdf.empty:
+                        gdfs.append(gdf[["geometry"]])
 
-    loaded_any = False
-    for shp_path in shp_paths:
-        if not os.path.isfile(shp_path) or os.path.getsize(shp_path) < 120:
-            continue
-        try:
-            sf = shapefile.Reader(shp_path)
-            if len(sf) == 0:
-                continue
-            for sr in sf.shapeRecords():
-                geom = sr.shape
-                if geom.shapeType == shapefile.NULL or not geom.points:
-                    continue
-                bbox = geom.bbox
-                if bbox[2] < lon_min or bbox[0] > lon_max or bbox[3] < lat_min or bbox[1] > lat_max:
-                    continue
-                parts = list(geom.parts) + [len(geom.points)]
-                poly_mask = np.zeros(pts.shape[0], dtype=bool)
-                for i in range(len(parts) - 1):
-                    ring = np.asarray(geom.points[parts[i]:parts[i + 1]], dtype=np.float64)
-                    if len(ring) >= 3:
-                        poly_mask |= Path(ring).contains_points(pts)
-                if np.any(poly_mask):
-                    freq.ravel()[poly_mask] += 1.0
-                    loaded_any = True
-        except Exception:
-            continue
+                if gdfs:
+                    all_warnings = pd.concat(gdfs, ignore_index=True)
+                    shapes = ((geom, 1) for geom in all_warnings.geometry if geom is not None)
+                    rasterized = features.rasterize(
+                        shapes=shapes,
+                        out_shape=(ny, nx),
+                        transform=transform,
+                        fill=0,
+                        merge_alg=features.MergeAlg.add,
+                        dtype=np.float32,
+                    )
+                    clim_counts = np.flipud(rasterized)
+            except Exception as exc:
+                print(f"[WARN] Climatology rasterization skipped: {type(exc).__name__}: {exc}", flush=True)
+    finally:
+        shutil.rmtree(tmp_extract, ignore_errors=True)
 
-    for tdir in temp_dirs:
-        tdir.cleanup()
-
-    if not loaded_any:
-        return freq
-
-    freq = gaussian_filter(freq, sigma=max(1.0, OUTLOOK_SMOOTH_SIGMA))
-    max_val = float(np.max(freq))
-    if max_val > 0.0:
-        freq = np.clip(freq / max_val, 0.0, 1.0)
-    return freq.astype(np.float32)
+    max_val = float(np.max(clim_counts)) if clim_counts.size else 0.0
+    clim_norm = (clim_counts / max_val).astype(np.float32) if max_val > 0 else clim_counts
+    return grid_lons, grid_lats, clim_norm
 
 
-def _split_outlook_membership(
-    members: list[str] | None,
-    include_deterministic: bool,
-) -> tuple[list[tuple[str, str]], list[str]]:
-    default_pool = OUTLOOK_MEMBERS if OUTLOOK_MEMBERS else REFS_MEMBERS
-    raw_items = members if members is not None else default_pool
+def regrid_climatology_to_target(
+    src_lons: np.ndarray,
+    src_lats: np.ndarray,
+    clim_norm: np.ndarray,
+    target_lons: np.ndarray,
+    target_lats: np.ndarray,
+) -> np.ndarray:
+    """Interpolate a regular lon/lat climatology field onto the forecast target grid."""
+    src_x = np.asarray(src_lons[0, :], dtype=np.float64)
+    src_y = np.asarray(src_lats[:, 0], dtype=np.float64)
+    if src_y[0] > src_y[-1]:
+        src_y = src_y[::-1]
+        values = np.asarray(clim_norm[::-1, :], dtype=np.float32)
+    else:
+        values = np.asarray(clim_norm, dtype=np.float32)
 
-    det_models: list[tuple[str, str]] = []
-    refs_members: list[str] = []
-    seen_det: set[str] = set()
-    seen_refs: set[str] = set()
+    interp = RegularGridInterpolator(
+        (src_y, src_x),
+        values,
+        method="linear",
+        bounds_error=False,
+        fill_value=0.0,
+    )
+    pts = np.column_stack([np.asarray(target_lats).ravel(), np.asarray(target_lons).ravel()])
+    out = interp(pts).reshape(target_lons.shape)
+    return np.clip(np.nan_to_num(out, nan=0.0), 0.0, 1.0).astype(np.float32)
 
-    for item in raw_items:
-        token = str(item).strip().upper()
-        if not token:
-            continue
-        if token in _DET_NAME_TO_KEY:
-            m_key = _DET_NAME_TO_KEY[token]
-            label = "HRRR" if m_key == "hrrr" else "RRFS"
-            if include_deterministic and m_key not in seen_det:
-                seen_det.add(m_key)
-                det_models.append((m_key, label))
-        elif token not in seen_refs:
-            seen_refs.add(token)
-            refs_members.append(token)
 
-    if include_deterministic and not det_models:
-        det_models = [("hrrr", "HRRR"), ("rrfs", "RRFS")]
+def apply_signed_climatology_weighting(
+    prob_grid: np.ndarray,
+    weight_field: np.ndarray,
+    prob_floor_for_boost: float = OUTLOOK_PROB_FLOOR_FOR_BOOST,
+    boost_gate_width: float = OUTLOOK_BOOST_GATE_WIDTH,
+    max_boosted_prob: float = OUTLOOK_MAX_BOOSTED_PROB,
+) -> np.ndarray:
+    """Apply signed weighting with a gated positive boost and a ceiling on borderline spikes."""
+    prob = np.clip(np.nan_to_num(np.asarray(prob_grid, dtype=np.float32), nan=0.0), 0.0, 1.0)
+    weights = np.nan_to_num(np.asarray(weight_field, dtype=np.float32), nan=0.0)
 
-    return det_models, refs_members
+    pos_weights = np.maximum(weights, 0.0)
+    neg_weights = np.minimum(weights, 0.0)
+
+    if boost_gate_width > 0:
+        gate = _smoothstep(prob_floor_for_boost, prob_floor_for_boost + boost_gate_width, prob)
+    else:
+        gate = (prob >= prob_floor_for_boost).astype(np.float32)
+
+    effective_boost = pos_weights * gate
+    weighted = prob + effective_boost + neg_weights
+
+    # Cap borderline cells that were lifted by positive climatology weight
+    capped_boost = np.minimum(weighted, max_boosted_prob)
+    weighted = np.where(
+        (prob < OUTLOOK_LIKELY_THRESH) & (effective_boost > 0.0),
+        capped_boost,
+        weighted,
+    )
+    return np.clip(weighted, 0.0, 1.0).astype(np.float32)
+
+
+def classify_outlook_categories(
+    weighted_prob: np.ndarray,
+    possible_thresh: float = OUTLOOK_POSSIBLE_THRESH,
+    likely_thresh: float = OUTLOOK_LIKELY_THRESH,
+) -> np.ndarray:
+    """Map weighted outlook probability into discrete categories (0, 1, 2)."""
+    cats = np.zeros(weighted_prob.shape, dtype=np.int32)
+    cats = np.where(weighted_prob >= possible_thresh, 1, cats)
+    cats = np.where(weighted_prob >= likely_thresh, 2, cats)
+    return cats
 
 
 def build_snow_squall_outlooks(
     init_dt: datetime,
-    det_runs: dict[str, dict],
-    members: list[str] | None = None,
-    include_deterministic: bool = OUTLOOK_INCLUDE_DETERMINISTIC,
+    lons: np.ndarray,
+    lats: np.ndarray,
+    member_probs_by_window: dict[str, np.ndarray],
+    n_members: int,
     clim_dir: str = OUTLOOK_CLIM_DIR,
-    clim_weight: float = OUTLOOK_CLIM_WEIGHT,
-    smooth_sigma: float = OUTLOOK_SMOOTH_SIGMA,
-    force_hour: bool = False,
-    allow_refetch: bool = False,
 ) -> list[dict]:
-    allowed_hours = (
-        (OUTLOOK_INIT_HOUR,)
-        if OUTLOOK_INIT_HOUR not in ALLOWED_OUTLOOK_HOURS
-        else ALLOWED_OUTLOOK_HOURS
-    )
-    if init_dt.hour not in allowed_hours and not force_hour:
-        print(
-            f"[INFO] Skipping Snow Squall Outlook: init {init_dt:%Y-%m-%d %H}Z is not in {allowed_hours}.",
-            flush=True,
-        )
+    """Build Day 1 and Day 2 00Z-only snow squall outlook products."""
+    if init_dt.hour != OUTLOOK_INIT_HOUR:
         return []
 
-    cycle_tag = f"{init_dt.hour:02d}Z"
-    valid_window = os.environ.get("OUTLOOK_VALID_WINDOW", "12Z-12Z")
-    det_candidates, active_refs_members = _split_outlook_membership(
-        members=members,
-        include_deterministic=include_deterministic,
-    )
-    outlooks: list[dict] = []
-    clim_cache: dict[tuple[int, int], np.ndarray] = {}
-    member_step_cache: dict[tuple[datetime, str, int], tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None] = {}
-    det_window_cache: dict[tuple[str, datetime, datetime, bool], tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None] = {}
+    src_lons, src_lats, clim_norm = load_climatology_footprint(clim_dir=clim_dir)
+    clim_on_grid = regrid_climatology_to_target(src_lons, src_lats, clim_norm, lons, lats)
+    clim_smooth = gaussian_filter(clim_on_grid, sigma=OUTLOOK_SMOOTH_SIGMA)
+    weight_field = compute_outlook_weight_field(clim_smooth, lons, lats)
 
-    for day_tag, start_fxx, end_fxx, day_label in OUTLOOK_WINDOWS:
-        win_start = init_dt + timedelta(hours=start_fxx)
-        win_end = init_dt + timedelta(hours=end_fxx)
-        print(
-            f"[INFO] Outlook {day_tag} ({day_label}, cycle={cycle_tag}, valid={valid_window}): "
-            f"F{start_fxx:03d}-F{end_fxx:03d} include_det={include_deterministic} allow_refetch={allow_refetch}",
-            flush=True,
-        )
-
-        ref_lats = ref_lons = None
-        raw_entries: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
-        member_labels: list[str] = []
-
-        if include_deterministic and det_candidates:
-            include_hrrr = _hrrr_valid_for_window(det_runs, start_fxx, end_fxx)
-            if start_fxx >= HRRR_ENSEMBLE_MAX_FXX or end_fxx > HRRR_ENSEMBLE_MAX_FXX:
-                print(
-                    f"[INFO] Outlook {day_tag}: phasing out HRRR past F{HRRR_ENSEMBLE_MAX_FXX:03d}.",
-                    flush=True,
-                )
-
-            for m_key, m_model in det_candidates:
-                if m_key == "hrrr" and not include_hrrr:
-                    continue
-                det_key = (m_key, win_start, win_end, allow_refetch)
-                if det_key not in det_window_cache:
-                    det_window_cache[det_key] = _det_window_max(
-                        det_runs,
-                        m_key,
-                        init_dt,
-                        win_start,
-                        win_end,
-                        fetch_fallback=allow_refetch,
-                    )
-                det_res = det_window_cache[det_key]
-                if det_res is not None:
-                    glat, glon, max_2d, valid_2d = det_res
-                    if ref_lats is None or ref_lons is None:
-                        ref_lats, ref_lons = glat, glon
-                    raw_entries.append((glon, glat, max_2d, valid_2d))
-                    member_labels.append(f"{m_model}_{init_dt:%H}Z")
-                    print(f"[INFO] Outlook {day_tag}: added {m_model}", flush=True)
-
-        for mem in active_refs_members:
-            mem_max_2d: np.ndarray | None = None
-            mem_valid_2d: np.ndarray | None = None
-            mem_lats = mem_lons = None
-            valid_steps = 0
-
-            for fxx in range(start_fxx, end_fxx):
-                step_key = (init_dt, mem, fxx)
-                if step_key not in member_step_cache:
-                    member_step_cache[step_key] = _try_refs_member_grid_cached(init_dt, fxx, mem)
-                res = member_step_cache[step_key]
-                if res is None:
-                    continue
-                glat, glon, gsnsq, gvalid = res
-                if ref_lats is None or ref_lons is None:
-                    ref_lats, ref_lons = glat, glon
-                if mem_lats is None or mem_lons is None:
-                    mem_lats, mem_lons = glat, glon
-                    mem_max_2d = np.zeros(mem_lats.shape, dtype=np.float32)
-                    mem_valid_2d = np.zeros(mem_lats.shape, dtype=bool)
-
-                aligned_gsnsq = _regrid_to_ref(glon, glat, gsnsq, mem_lons, mem_lats)
-                aligned_gvalid = (
-                    _regrid_to_ref(glon, glat, gvalid.astype(np.float32), mem_lons, mem_lats) > 0.5
-                )
-                mem_max_2d = np.maximum(mem_max_2d, np.maximum(0.0, aligned_gsnsq))
-                mem_valid_2d |= aligned_gvalid
-                valid_steps += 1
-
-            if (
-                valid_steps > 0
-                and mem_lats is not None
-                and mem_lons is not None
-                and mem_max_2d is not None
-                and mem_valid_2d is not None
-            ):
-                raw_entries.append((mem_lons, mem_lats, mem_max_2d, mem_valid_2d))
-                member_labels.append(f"REFS_{mem}_{init_dt:%H}Z")
-                print(
-                    f"[INFO] Outlook {day_tag}: added REFS_{mem} ({valid_steps} steps)",
-                    flush=True,
-                )
-
-        if not raw_entries or ref_lats is None or ref_lons is None:
-            print(f"[WARN] No members available for {day_label}; skipping.", flush=True)
+    outputs: list[dict] = []
+    for day_tag, start_hr, end_hr, day_label in OUTLOOK_WINDOWS:
+        raw_prob = member_probs_by_window.get(day_tag)
+        if raw_prob is None:
             continue
 
-        aligned = [
-            g
-            if (
-                glon.shape == ref_lons.shape
-                and glat.shape == ref_lats.shape
-                and np.allclose(glon, ref_lons)
-                and np.allclose(glat, ref_lats)
-            )
-            else _regrid_to_ref(glon, glat, g, ref_lons, ref_lats)
-            for glon, glat, g, _ in raw_entries
-        ]
-        aligned_valid = [
-            v
-            if (
-                glon.shape == ref_lons.shape
-                and glat.shape == ref_lats.shape
-                and np.allclose(glon, ref_lons)
-                and np.allclose(glat, ref_lats)
-            )
-            else (_regrid_to_ref(glon, glat, v.astype(np.float32), ref_lons, ref_lats) > 0.5)
-            for glon, glat, _, v in raw_entries
-        ]
-        stacked = np.stack(aligned, axis=0)
-        any_valid = np.logical_or.reduce(np.stack(aligned_valid, axis=0), axis=0)
+        weighted_prob = apply_signed_climatology_weighting(raw_prob, weight_field)
+        category = classify_outlook_categories(weighted_prob)
 
-        p_gt_1 = np.mean((stacked > 1.0).astype(np.float32), axis=0)
-        p_gt_2 = np.mean((stacked > 2.0).astype(np.float32), axis=0)
-        p_gt_3 = np.mean((stacked > 3.0).astype(np.float32), axis=0)
-
-        grid_key = ref_lats.shape
-        if grid_key not in clim_cache:
-            clim_cache[grid_key] = _rasterize_warning_shapefiles(ref_lons, ref_lats, clim_dir=clim_dir)
-        clim_norm = clim_cache[grid_key]
-
-        p_gt_1_adj = gaussian_filter(
-            np.clip(p_gt_1 * (1.0 + clim_weight * clim_norm), 0.0, 1.0), sigma=smooth_sigma
+        outputs.append(
+            {
+                "day_tag": day_tag,
+                "day_label": day_label,
+                "init_dt": init_dt,
+                "valid_start": init_dt + timedelta(hours=start_hr),
+                "valid_end": init_dt + timedelta(hours=end_hr),
+                "lons": lons,
+                "lats": lats,
+                "raw_prob": raw_prob,
+                "clim_smooth": clim_smooth,
+                "weight_field": weight_field,
+                "weighted_prob": weighted_prob,
+                "category": category,
+                "n_members": n_members,
+            }
         )
-        p_gt_2_adj = gaussian_filter(
-            np.clip(p_gt_2 * (1.0 + clim_weight * clim_norm), 0.0, 1.0), sigma=smooth_sigma
-        )
-        p_gt_3_adj = gaussian_filter(
-            np.clip(p_gt_3 * (1.0 + clim_weight * clim_norm), 0.0, 1.0), sigma=smooth_sigma
-        )
-
-        possible = (p_gt_1_adj > 0.60) | (p_gt_3_adj > 0.50)
-        likely = (p_gt_2_adj > 0.50) | (p_gt_3_adj > 0.80)
-
-        category = np.zeros(ref_lats.shape, dtype=np.int32)
-        category[possible] = 1
-        category[likely] = 2
-
-        outlooks.append({
-            "day_tag": day_tag,
-            "day_label": day_label,
-            "cycle": cycle_tag,
-            "valid_window": valid_window,
-            "init_dt": init_dt,
-            "start_fxx": start_fxx,
-            "end_fxx": end_fxx,
-            "valid_start": win_start,
-            "valid_end": win_end,
-            "lats": ref_lats,
-            "lons": ref_lons,
-            "n_members": stacked.shape[0],
-            "member_labels": member_labels,
-            "category": np.ma.masked_where(~any_valid, category),
-        })
-        print(f"[INFO] Outlook {day_tag} ({cycle_tag}): complete (n_members={stacked.shape[0]}).", flush=True)
-
-    member_step_cache.clear()
-    det_window_cache.clear()
-    clear_ensemble_caches(clear_nn=False)
-    return outlooks
+    return outputs
