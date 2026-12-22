@@ -273,8 +273,11 @@ def build_snow_squall_outlooks(
     member_probs_by_window: dict[str, np.ndarray],
     n_members: int,
     clim_dir: str = OUTLOOK_CLIM_DIR,
+    det_runs: dict | list | None = None,
+    **kwargs,
 ) -> list[dict]:
     """Build Day 1 and Day 2 00Z-only snow squall outlook products."""
+    _ = det_runs, kwargs  # Preserved for update_viewer.py compatibility
     if init_dt.hour != OUTLOOK_INIT_HOUR:
         return []
 
