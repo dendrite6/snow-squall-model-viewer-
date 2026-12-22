@@ -66,16 +66,28 @@ def _add_counties_feature(ax):
                 category="cultural",
                 name=name,
                 scale=scale,
-                linewidth=0.35,
-                edgecolor="#64748b",
-                alpha=0.45,
+                linewidth=0.25,
+                edgecolor="#94a3b8",
+                alpha=0.28,
                 zorder=3,
             ):
                 return
 
 
 def _add_roads_feature(ax):
-    return
+    for scale in ("10m", "50m"):
+        for name in ("roads_north_america", "roads"):
+            if _safe_add_natural_earth(
+                ax,
+                category="cultural",
+                name=name,
+                scale=scale,
+                linewidth=0.55,
+                edgecolor="#b45309",
+                alpha=0.50,
+                zorder=4,
+            ):
+                return
 
 
 def _add_city_labels(ax):
