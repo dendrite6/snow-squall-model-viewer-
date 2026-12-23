@@ -91,6 +91,21 @@ def parse_args():
     return parser.parse_args()
 
 
+def _normalize_docs_rel(path: str, docs_root: str = "docs") -> str:
+    norm = path.replace("\\", "/")
+    prefix = docs_root.rstrip("/") + "/"
+    if norm.startswith(prefix):
+        return norm[len(prefix):]
+    if os.path.isabs(path):
+        try:
+            rel = os.path.relpath(path, docs_root).replace("\\", "/")
+            if not rel.startswith("../"):
+                return rel
+        except ValueError:
+            pass
+    return os.path.relpath(path, docs_root).replace("\\", "/")
+
+
 def _collect_pngs(base_dir: str, docs_root: str = "docs") -> list[str]:
     found = []
     if not os.path.isdir(base_dir):
@@ -98,7 +113,7 @@ def _collect_pngs(base_dir: str, docs_root: str = "docs") -> list[str]:
     for root, _, files in os.walk(base_dir):
         for fname in sorted(files):
             if fname.endswith(".png"):
-                found.append(os.path.relpath(os.path.join(root, fname), docs_root).replace("\\", "/"))
+                found.append(_normalize_docs_rel(os.path.join(root, fname), docs_root))
     return found
 
 
@@ -108,7 +123,7 @@ def _to_docs_rel_pngs(paths: list[str] | None, docs_root: str = "docs") -> list[
     rel = []
     for p in paths:
         if isinstance(p, str) and p.endswith(".png"):
-            rel.append(os.path.relpath(p, docs_root).replace("\\", "/"))
+            rel.append(_normalize_docs_rel(p, docs_root))
     return rel
 
 
@@ -124,12 +139,19 @@ def _load_json_safe(path: str) -> dict | None:
         return None
 
 
-def _write_manifest(manifest_path: str, ref_dt: datetime, generated_files: list[str], offsets: list[int]):
+def _write_manifest(
+    manifest_path: str,
+    ref_dt: datetime,
+    generated_files: list[str],
+    offsets: list[int],
+    replace_existing: bool = False,
+):
     os.makedirs(os.path.dirname(manifest_path) or ".", exist_ok=True)
     existing_maps: list[str] = []
-    prev = _load_json_safe(manifest_path)
-    if prev and isinstance(prev.get("maps"), list):
-        existing_maps = [m for m in prev["maps"] if isinstance(m, str)]
+    if not replace_existing:
+        prev = _load_json_safe(manifest_path)
+        if prev and isinstance(prev.get("maps"), list):
+            existing_maps = [m for m in prev["maps"] if isinstance(m, str)]
 
     manifest = {
         "updated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
@@ -232,6 +254,7 @@ def main():
     generated_files: list[str] = []
 
     if args.stage in ("all", "deterministic"):
+        det_files: list[str] = []
         for model_key in ("hrrr", "rrfs"):
             print(f"Running deterministic model: {model_key.upper()}", flush=True)
             run_data = run_deterministic_model(model_key, explicit_init_dt=explicit_dt)
@@ -239,16 +262,13 @@ def main():
                 det_runs[model_key] = run_data
                 plot_paths = generate_deterministic_plots(run_data, out_root=args.out_dir)
                 rel_plots = _to_docs_rel_pngs(plot_paths)
-                if rel_plots:
-                    generated_files.extend(rel_plots)
-                else:
+                if not rel_plots:
                     init_tag = run_data["init_dt"].strftime("%Y%m%d_%HZ")
                     m_dir = os.path.join(args.out_dir, model_key, init_tag)
-                    found = _collect_pngs(m_dir)
-                    if not found:
-                        found = _collect_pngs(os.path.join(args.out_dir, model_key))
-                    generated_files.extend(found)
-                _write_manifest(args.manifest_path, ref_dt, generated_files, offsets)
+                    rel_plots = _collect_pngs(m_dir) or _collect_pngs(os.path.join(args.out_dir, model_key))
+                det_files.extend(rel_plots)
+                generated_files.extend(rel_plots)
+                _write_manifest(args.manifest_path, ref_dt, det_files, offsets, replace_existing=True)
             plt.close("all")
             gc.collect()
 
@@ -266,16 +286,17 @@ def main():
             members=members,
             include_deterministic=args.include_deterministic,
         )
+        ens_files: list[str] = []
         for ens_win in ens_windows:
             plot_paths = generate_refs_ensemble_plots(ens_win, out_root=args.out_dir)
             rel_plots = _to_docs_rel_pngs(plot_paths)
-            if rel_plots:
-                generated_files.extend(rel_plots)
-            else:
+            if not rel_plots:
                 step_tag = f"f{ens_win['start_offset_hr']:03d}_f{ens_win['end_offset_hr']:03d}"
                 e_dir = os.path.join(args.out_dir, "refs_ensemble", ref_dt.strftime("%Y%m%d_%HZ"), step_tag)
-                generated_files.extend(_collect_pngs(e_dir))
-            _write_manifest(args.manifest_path, ref_dt, generated_files, offsets)
+                rel_plots = _collect_pngs(e_dir)
+            ens_files.extend(rel_plots)
+            generated_files.extend(rel_plots)
+            _write_manifest(args.manifest_path, ref_dt, ens_files, offsets, replace_existing=True)
             plt.close("all")
             gc.collect()
         clear_ensemble_caches(clear_nn=True)
@@ -292,28 +313,27 @@ def main():
             allow_refetch=args.allow_outlook_refetch,
         )
         init_tag = ref_dt.strftime("%Y%m%d_%HZ")
+        olk_files: list[str] = []
         for olk in outlooks:
             plot_paths = generate_snow_squall_outlook_plots(olk, out_root=outlook_out_root)
             rel_plots = _to_docs_rel_pngs(plot_paths)
-            if rel_plots:
-                generated_files.extend(rel_plots)
-            else:
-                candidates = [
+            if not rel_plots:
+                for cand in (
                     os.path.join(outlook_out_root, "outlook", init_tag),
                     os.path.join(outlook_out_root, init_tag),
-                ]
-                seen = set()
-                for cand in candidates:
-                    norm = os.path.abspath(cand)
-                    if norm not in seen and os.path.isdir(cand):
-                        seen.add(norm)
-                        generated_files.extend(_collect_pngs(cand))
-            _write_manifest(args.manifest_path, ref_dt, generated_files, offsets)
+                ):
+                    if os.path.isdir(cand):
+                        rel_plots.extend(_collect_pngs(cand))
+            olk_files.extend(rel_plots)
+            generated_files.extend(rel_plots)
+            _write_manifest(args.manifest_path, ref_dt, olk_files, offsets, replace_existing=True)
             plt.close("all")
             gc.collect()
+        if not outlooks:
+            _write_manifest(args.manifest_path, ref_dt, [], offsets, replace_existing=True)
 
-    if not os.path.isfile(args.manifest_path) or generated_files:
-        _write_manifest(args.manifest_path, ref_dt, generated_files, offsets)
+    if not os.path.isfile(args.manifest_path):
+        _write_manifest(args.manifest_path, ref_dt, generated_files, offsets, replace_existing=True)
     print(f"Stage {args.stage} complete ({len(set(generated_files))} maps).", flush=True)
 
 
