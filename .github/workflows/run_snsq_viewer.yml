@@ -283,6 +283,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Verify warning climatology files
+        run: |
+          ls -la data/squall_warnings_shp || true
+          find data/squall_warnings_shp -maxdepth 3 \( -name 'wwa_*.zip' -o -name '*.shp' \) | head -n 20
+
       - name: Compute outlook metadata
         id: outlook_meta
         env:
