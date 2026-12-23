@@ -85,6 +85,9 @@ def compute_outlook_weight_field(
         neginf=0.0,
     )
     base = np.clip(base, 0.0, 1.0)
+    if float(np.max(base)) <= 0.0:
+        return np.zeros(grid_lons.shape, dtype=np.float32)
+
     clim_s = gaussian_filter(base, sigma=base_sigma) if base_sigma > 0 else base
 
     to_zero = _smoothstep(core_thresh * 0.5, core_thresh * 2.5, clim_s)
@@ -231,6 +234,10 @@ def apply_signed_climatology_weighting(
     prob = np.clip(np.nan_to_num(np.asarray(prob_grid, dtype=np.float32), nan=0.0), 0.0, 1.0)
     weights = np.nan_to_num(np.asarray(weight_field, dtype=np.float32), nan=0.0)
 
+    has_clim = float(np.max(np.abs(weights))) > 0.0
+    if not has_clim:
+        return prob.astype(np.float32)
+
     pos_weights = np.maximum(weights, 0.0)
     neg_weights = np.minimum(weights, 0.0)
 
@@ -263,7 +270,9 @@ def classify_outlook_categories(
     return cats
 
 
-def _derive_probs_from_det_runs(det_runs: dict, init_dt: datetime) -> tuple[np.ndarray | None, np.ndarray | None, dict[str, np.ndarray]]:
+def _derive_probs_from_det_runs(
+    det_runs: dict, init_dt: datetime
+) -> tuple[np.ndarray | None, np.ndarray | None, dict[str, np.ndarray]]:
     ref_lons = ref_lats = None
     probs: dict[str, np.ndarray] = {}
 
