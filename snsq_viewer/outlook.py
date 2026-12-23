@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import glob
 import os
 import shutil
@@ -87,16 +87,13 @@ def compute_outlook_weight_field(
     base = np.clip(base, 0.0, 1.0)
     clim_s = gaussian_filter(base, sigma=base_sigma) if base_sigma > 0 else base
 
-    # Baseline negative suppression outside active warning climatology
     to_zero = _smoothstep(core_thresh * 0.5, core_thresh * 2.5, clim_s)
     signed = neg_weight * (1.0 - to_zero)
 
-    # Positive boost inside historical warning cores (reaches up to +pos_weight)
     to_pos = _smoothstep(core_thresh, high_thresh, clim_s)
     pos_curve = pos_weight * np.power(clim_s, 0.45)
     signed = signed + to_pos * pos_curve
 
-    # Manual ~75-mile 0.0 buffer around active cores with smoothstep outer feather
     core_mask = clim_s >= core_thresh
     dist_mi = distance_miles_from_mask(core_mask, grid_lons, grid_lats)
     halo_factor = 1.0 - _smoothstep(
@@ -108,7 +105,6 @@ def compute_outlook_weight_field(
     lifted_negative = negative_part * (1.0 - halo_factor)
     signed = np.where(signed < 0.0, lifted_negative, signed)
 
-    # Extra smoothing across the combined field to feather edges without cliffs
     if final_smooth_sigma > 0:
         signed = gaussian_filter(signed, sigma=final_smooth_sigma)
 
@@ -246,7 +242,6 @@ def apply_signed_climatology_weighting(
     effective_boost = pos_weights * gate
     weighted = prob + effective_boost + neg_weights
 
-    # Cap borderline cells that were lifted by positive climatology weight
     capped_boost = np.minimum(weighted, max_boosted_prob)
     weighted = np.where(
         (prob < OUTLOOK_LIKELY_THRESH) & (effective_boost > 0.0),
@@ -268,28 +263,87 @@ def classify_outlook_categories(
     return cats
 
 
+def _derive_probs_from_det_runs(det_runs: dict, init_dt: datetime) -> tuple[np.ndarray | None, np.ndarray | None, dict[str, np.ndarray]]:
+    ref_lons = ref_lats = None
+    probs: dict[str, np.ndarray] = {}
+
+    for run in det_runs.values():
+        if not isinstance(run, dict):
+            continue
+        if ref_lons is None and "lons" in run:
+            ref_lons = np.asarray(run["lons"], dtype=np.float32)
+        if ref_lats is None and "lats" in run:
+            ref_lats = np.asarray(run["lats"], dtype=np.float32)
+        for key in ("member_probs_by_window", "outlook_probs_by_window"):
+            if isinstance(run.get(key), dict):
+                for day_tag, arr in run[key].items():
+                    probs.setdefault(day_tag, np.asarray(arr, dtype=np.float32))
+
+    if ref_lons is None or ref_lats is None:
+        return None, None, probs
+
+    for day_tag, start_hr, end_hr, _ in OUTLOOK_WINDOWS:
+        if day_tag in probs:
+            continue
+        win_grids = []
+        for run in det_runs.values():
+            if not isinstance(run, dict):
+                continue
+            run_init = run.get("init_dt") or init_dt
+            steps = run.get("steps") or {}
+            step_vals = []
+            for fxx, diag in steps.items():
+                vhr = (run_init - init_dt).total_seconds() / 3600.0 + float(fxx)
+                if start_hr <= vhr < end_hr and isinstance(diag, dict) and "snsq" in diag:
+                    snsq = np.asarray(diag["snsq"], dtype=np.float32)
+                    step_vals.append((snsq >= 1.0).astype(np.float32))
+            if step_vals:
+                win_grids.append(np.max(np.stack(step_vals, axis=0), axis=0))
+        if win_grids:
+            probs[day_tag] = np.mean(np.stack(win_grids, axis=0), axis=0).astype(np.float32)
+
+    return ref_lons, ref_lats, probs
+
+
 def _extract_grid_and_probs(
     det_runs: dict | None,
     member_probs_by_window: dict[str, np.ndarray] | None,
     lons: np.ndarray | None,
     lats: np.ndarray | None,
+    init_dt: datetime,
+    allow_refetch: bool,
 ) -> tuple[np.ndarray, np.ndarray, dict[str, np.ndarray]]:
-    """Resolve target grid coordinates and per-window raw probabilities from det_runs or overrides."""
     probs = dict(member_probs_by_window or {})
     grid_lons, grid_lats = lons, lats
 
     if isinstance(det_runs, dict) and det_runs:
-        for run in det_runs.values():
-            if not isinstance(run, dict):
-                continue
-            if grid_lons is None and "lons" in run:
-                grid_lons = np.asarray(run["lons"], dtype=np.float32)
-            if grid_lats is None and "lats" in run:
-                grid_lats = np.asarray(run["lats"], dtype=np.float32)
-            for key in ("member_probs_by_window", "outlook_probs_by_window"):
-                if isinstance(run.get(key), dict):
-                    for day_tag, arr in run[key].items():
-                        probs.setdefault(day_tag, np.asarray(arr, dtype=np.float32))
+        dlon, dlat, dprobs = _derive_probs_from_det_runs(det_runs, init_dt)
+        if grid_lons is None:
+            grid_lons = dlon
+        if grid_lats is None:
+            grid_lats = dlat
+        for k, v in dprobs.items():
+            probs.setdefault(k, v)
+
+    if (not probs) and allow_refetch:
+        from .ensemble import build_refs_24hr_ensemble_windows
+
+        ref_utc = init_dt.astimezone(timezone.utc) if init_dt.tzinfo else init_dt.replace(tzinfo=timezone.utc)
+        ens_windows = build_refs_24hr_ensemble_windows(
+            reference_dt=ref_utc,
+            det_runs={},
+            step_offsets_hours=[12, 36],
+            window_hours=24,
+            include_deterministic=True,
+        )
+        for day_tag, win in zip(("day1", "day2"), ens_windows):
+            if grid_lons is None:
+                grid_lons = np.asarray(win["lons"], dtype=np.float32)
+            if grid_lats is None:
+                grid_lats = np.asarray(win["lats"], dtype=np.float32)
+            p_map = (win.get("probs") or {}).get(1.0)
+            if p_map is not None:
+                probs[day_tag] = np.asarray(np.ma.filled(p_map, 0.0), dtype=np.float32)
 
     if grid_lons is None or grid_lats is None:
         lon_min, lon_max, lat_min, lat_max = MAP_EXTENT
@@ -316,14 +370,16 @@ def build_snow_squall_outlooks(
     **kwargs,
 ) -> list[dict]:
     """Build Day 1 and Day 2 snow squall outlook products (00Z by default, or forced)."""
-    _ = allow_refetch, kwargs
+    _ = kwargs
     if init_dt.hour != OUTLOOK_INIT_HOUR and not force_hour:
         return []
 
     det_dict = det_runs if isinstance(det_runs, dict) else None
     grid_lons, grid_lats, probs_by_window = _extract_grid_and_probs(
-        det_dict, member_probs_by_window, lons, lats
+        det_dict, member_probs_by_window, lons, lats, init_dt, allow_refetch
     )
+    if not probs_by_window:
+        return []
 
     resolved_members = list(members) if members is not None else list(OUTLOOK_MEMBERS)
     resolved_n_members = (
