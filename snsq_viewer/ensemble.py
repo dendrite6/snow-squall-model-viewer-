@@ -1,5 +1,5 @@
 from collections import OrderedDict
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import gc
 from herbie import Herbie
 import numpy as np
@@ -281,7 +281,7 @@ def build_refs_24hr_ensemble_windows(
     reference_dt: datetime,
     det_runs: dict[str, dict],
     step_offsets_hours: list[int] = ENSEMBLE_STEP_OFFSETS_HOURS,
-    window_hours: int = ENSEMBLE_WINDOW_HOURS,
+    window_hours: int = ENMBLE_WINDOW_HOURS,
     members: list[str] | None = None,
     include_deterministic: bool = True,
 ) -> list[dict]:
@@ -289,12 +289,18 @@ def build_refs_24hr_ensemble_windows(
     Build 24-hr 7-member ensemble windows (HRRR + RRFS + REFS M01-M05) for the current
     synoptic cycle (no time lagging).
     """
-    current_syn_dt = latest_synoptic_dt(reference_dt)
+    ref_utc = (
+        reference_dt.astimezone(timezone.utc)
+        if reference_dt.tzinfo
+        else reference_dt.replace(tzinfo=timezone.utc)
+    )
+    current_syn_dt = latest_synoptic_dt(ref_utc).replace(tzinfo=None)
+    ref_naive = ref_utc.replace(tzinfo=None)
     active_members = members if members is not None else REFS_MEMBERS
     windows_out: list[dict] = []
 
     for offset_hr in step_offsets_hours:
-        win_start = reference_dt + timedelta(hours=offset_hr)
+        win_start = ref_naive + timedelta(hours=offset_hr)
         win_end = win_start + timedelta(hours=window_hours)
         print(
             f"[INFO] Starting 24-hr ensemble window +{offset_hr:02d}h..+{offset_hr+window_hours:02d}h "
@@ -410,10 +416,12 @@ def build_refs_24hr_ensemble_windows(
                 "lons": ref_lons,
                 "ens_mean": ens_mean,
                 "ens_max": ens_max,
+                "snsq_mean": ens_mean,
+                "snsq_max": ens_max,
                 "probs": probs,
                 "n_members": stacked.shape[0],
                 "member_labels": member_labels,
-                "init_dt": reference_dt,
+                "init_dt": ref_naive,
                 "start_offset_hr": offset_hr,
                 "end_offset_hr": offset_hr + window_hours,
                 "valid_start": win_start,
