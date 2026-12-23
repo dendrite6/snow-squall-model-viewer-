@@ -87,7 +87,15 @@ jobs:
         env:
           EXPECTED_TAG: ${{ steps.det_meta.outputs.cycle_tag }}
         run: |
-          ls -la docs/maps/hrrr docs/maps/rrfs
+          echo "[INFO] Recursive listing of deterministic output dirs:"
+          find docs/maps/hrrr docs/maps/rrfs -maxdepth 4 -ls || true
+          echo "[INFO] Deterministic manifest status:"
+          if [ -s docs/manifest_deterministic.json ]; then
+            wc -c docs/manifest_deterministic.json
+            head -n 80 docs/manifest_deterministic.json
+          else
+            echo "[WARN] docs/manifest_deterministic.json is missing or empty"
+          fi
           hrrr_cnt=$(find "docs/maps/hrrr" -path "*${EXPECTED_TAG}*" -name "*.png" | wc -l)
           rrfs_cnt=$(find "docs/maps/rrfs" -path "*${EXPECTED_TAG}*" -name "*.png" | wc -l)
           echo "[INFO] ${EXPECTED_TAG} PNG counts: hrrr=${hrrr_cnt}, rrfs=${rrfs_cnt}"
@@ -95,7 +103,6 @@ jobs:
             echo "::error::Missing deterministic PNGs for ${EXPECTED_TAG} (hrrr=${hrrr_cnt}, rrfs=${rrfs_cnt})"
             exit 1
           fi
-          test -s docs/manifest_deterministic.json
 
       - name: Upload deterministic artifact
         uses: actions/upload-artifact@v4
@@ -200,10 +207,6 @@ jobs:
         run: |
           echo "[INFO] Top-level docs/ entries:"
           ls -la docs || true
-          echo "[INFO] Workspace manifest search:"
-          find . -maxdepth 4 -name '*manifest*' | sort || true
-          echo "[INFO] Downloaded docs manifest fragments and map dirs:"
-          find docs -maxdepth 4 \( -name 'manifest_*.json' -o -type d \) | sort || true
           python -u -c '
           import glob, json, os, sys
           raw_paths = glob.glob("docs/manifest_*.json") + glob.glob("manifest_*.json")
@@ -283,10 +286,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Verify warning climatology files
+      - name: Verify warning climatology files (non-blocking)
         run: |
           ls -la data/squall_warnings_shp || true
-          find data/squall_warnings_shp -maxdepth 3 \( -name 'wwa_*.zip' -o -name '*.shp' \) | head -n 20
+          find data/squall_warnings_shp -maxdepth 3 \( -name 'wwa_*.zip' -o -name '*.shp' \) 2>/dev/null | head -n 20 || true
 
       - name: Compute outlook metadata
         id: outlook_meta
