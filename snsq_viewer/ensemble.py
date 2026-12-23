@@ -281,7 +281,7 @@ def build_refs_24hr_ensemble_windows(
     reference_dt: datetime,
     det_runs: dict[str, dict],
     step_offsets_hours: list[int] = ENSEMBLE_STEP_OFFSETS_HOURS,
-    window_hours: int = ENSMBLE_WINDOW_HOURS,
+    window_hours: int = ENSEMBLE_WINDOW_HOURS,
     members: list[str] | None = None,
     include_deterministic: bool = True,
 ) -> list[dict]:
