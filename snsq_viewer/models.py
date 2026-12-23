@@ -45,6 +45,20 @@ def _to_list(x: Any) -> list[Any]:
     return x if isinstance(x, list) else [x]
 
 
+def _extract_mslp_hpa(datasets: list[Any]) -> np.ndarray | None:
+    for ds in datasets:
+        if ds is None:
+            continue
+        for key in ("mslma", "prmsl", "mslet"):
+            if key in ds:
+                arr = np.asarray(ds[key].values, dtype=np.float32)
+                while arr.ndim > 2:
+                    arr = arr[0]
+                if np.any(np.isfinite(arr)):
+                    return (arr / 100.0 if np.nanmean(arr) > 2000.0 else arr).astype(np.float32)
+    return None
+
+
 def _load_hrrr_det_step(init_dt: datetime, fxx: int):
     cfg = DETERMINISTIC_MODELS["hrrr"]
     date_str = init_dt.strftime("%Y-%m-%d %H:00")
@@ -83,6 +97,9 @@ def _load_hrrr_det_step(init_dt: datetime, fxx: int):
             return None
 
         lats, lons, diag = compute_snsq_from_hrrr_datasets(prs_ds, sfc_ds)
+        mslp = _extract_mslp_hpa(sfc_ds + prs_ds)
+        if mslp is not None and "mslp_hpa" not in diag:
+            diag["mslp_hpa"] = mslp
         raw = np.asarray(diag.get("snsq", 0.0), dtype=np.float32)
         if not np.any(np.isfinite(raw)):
             return None
@@ -127,6 +144,9 @@ def _load_rrfs_det_step(init_dt: datetime, fxx: int):
                 continue
 
             lats, lons, diag = compute_snsq_from_refs_datasets(prs_ds, d2_ds)
+            mslp = _extract_mslp_hpa(d2_ds + prs_ds)
+            if mslp is not None and "mslp_hpa" not in diag:
+                diag["mslp_hpa"] = mslp
             raw = np.asarray(diag.get("snsq", 0.0), dtype=np.float32)
             if np.any(np.isfinite(raw)):
                 return np.asarray(lats, dtype=np.float32), np.asarray(lons, dtype=np.float32), diag
@@ -163,6 +183,9 @@ def _load_det_step_fallback(model_key: str, init_dt: datetime, fxx: int):
                     continue
                 try:
                     diag = compute_snsq_and_diagnostics(ds)
+                    mslp = _extract_mslp_hpa([ds])
+                    if mslp is not None and "mslp_hpa" not in diag:
+                        diag["mslp_hpa"] = mslp
                     lats = np.asarray(ds["latitude"].values, dtype=np.float32)
                     lons = np.asarray(ds["longitude"].values, dtype=np.float32)
                     lons = np.where(lons > 180.0, lons - 360.0, lons).astype(np.float32)
@@ -199,12 +222,15 @@ def run_deterministic_model(
         return None
 
     if explicit_init_dt is not None:
-        init_dt = explicit_init_dt.replace(tzinfo=None) if explicit_init_dt.tzinfo else explicit_init_dt
+        init_dt = (
+            explicit_init_dt.astimezone(timezone.utc).replace(tzinfo=None)
+            if explicit_init_dt.tzinfo
+            else explicit_init_dt
+        )
     else:
-        ref_dt = reference_dt or datetime.now(timezone.utc).replace(tzinfo=None)
-        if ref_dt.tzinfo is not None:
-            ref_dt = ref_dt.replace(tzinfo=None)
-        init_dt = latest_synoptic_dt(ref_dt)
+        ref_dt = reference_dt if reference_dt is not None else datetime.now(timezone.utc)
+        ref_utc = ref_dt.astimezone(timezone.utc) if ref_dt.tzinfo else ref_dt.replace(tzinfo=timezone.utc)
+        init_dt = latest_synoptic_dt(ref_utc).replace(tzinfo=None)
 
     max_fxx = int(cfg.get("max_fxx", 84))
     step_hours = int(cfg.get("step_hours", 3))
