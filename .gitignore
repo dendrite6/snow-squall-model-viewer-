@@ -1,0 +1,4 @@
+# Keep general data ignores, but track squall outlook climatology
+!data/
+!data/squall_warnings_shp/
+!data/squall_warnings_shp/**
