@@ -3,8 +3,8 @@
     {
       "file": "manifest_deterministic.json",
       "data": {
-        "updated_utc": "2026-12-22 22:38 UTC",
-        "synoptic_reference_utc": "2026-12-22 18:00 UTC",
+        "updated_utc": "2026-12-23 17:06 UTC",
+        "synoptic_reference_utc": "2026-12-23 12:00 UTC",
         "ensemble_24hr_step_offsets_hours": [
           0,
           12,
@@ -447,68 +447,76 @@
     {
       "file": "manifest_ensemble_f000.json",
       "data": {
-        "updated_utc": "2026-12-22 23:14 UTC",
-        "synoptic_reference_utc": "2026-12-22 18:00 UTC",
+        "updated_utc": "2026-12-23 17:40 UTC",
+        "synoptic_reference_utc": "2026-12-23 12:00 UTC",
         "ensemble_24hr_step_offsets_hours": [
           0
         ],
         "maps": [
-          "maps/refs_ensemble/20261222_18Z/f000_f024/refs_prob_gt_0p5_f000_f024.png",
-          "maps/refs_ensemble/20261222_18Z/f000_f024/refs_prob_gt_1p0_f000_f024.png",
-          "maps/refs_ensemble/20261222_18Z/f000_f024/refs_prob_gt_2p0_f000_f024.png",
-          "maps/refs_ensemble/20261222_18Z/f000_f024/refs_prob_gt_3p0_f000_f024.png",
-          "maps/refs_ensemble/20261222_18Z/f000_f024/refs_prob_gt_5p0_f000_f024.png"
+          "maps/refs_ensemble/20261223_12Z/f000_f024/refs_prob_gt_0p5_f000_f024.png",
+          "maps/refs_ensemble/20261223_12Z/f000_f024/refs_prob_gt_1p0_f000_f024.png",
+          "maps/refs_ensemble/20261223_12Z/f000_f024/refs_prob_gt_2p0_f000_f024.png",
+          "maps/refs_ensemble/20261223_12Z/f000_f024/refs_prob_gt_3p0_f000_f024.png",
+          "maps/refs_ensemble/20261223_12Z/f000_f024/refs_prob_gt_5p0_f000_f024.png",
+          "maps/refs_ensemble/20261223_12Z/f000_f024/refs_snsq_max_f000_f024.png",
+          "maps/refs_ensemble/20261223_12Z/f000_f024/refs_snsq_mean_f000_f024.png"
         ]
       }
     },
     {
       "file": "manifest_ensemble_f012.json",
       "data": {
-        "updated_utc": "2026-12-22 22:50 UTC",
-        "synoptic_reference_utc": "2026-12-22 18:00 UTC",
+        "updated_utc": "2026-12-23 17:18 UTC",
+        "synoptic_reference_utc": "2026-12-23 12:00 UTC",
         "ensemble_24hr_step_offsets_hours": [
           12
         ],
         "maps": [
-          "maps/refs_ensemble/20261222_18Z/f012_f036/refs_prob_gt_0p5_f012_f036.png",
-          "maps/refs_ensemble/20261222_18Z/f012_f036/refs_prob_gt_1p0_f012_f036.png",
-          "maps/refs_ensemble/20261222_18Z/f012_f036/refs_prob_gt_2p0_f012_f036.png",
-          "maps/refs_ensemble/20261222_18Z/f012_f036/refs_prob_gt_3p0_f012_f036.png",
-          "maps/refs_ensemble/20261222_18Z/f012_f036/refs_prob_gt_5p0_f012_f036.png"
+          "maps/refs_ensemble/20261223_12Z/f012_f036/refs_prob_gt_0p5_f012_f036.png",
+          "maps/refs_ensemble/20261223_12Z/f012_f036/refs_prob_gt_1p0_f012_f036.png",
+          "maps/refs_ensemble/20261223_12Z/f012_f036/refs_prob_gt_2p0_f012_f036.png",
+          "maps/refs_ensemble/20261223_12Z/f012_f036/refs_prob_gt_3p0_f012_f036.png",
+          "maps/refs_ensemble/20261223_12Z/f012_f036/refs_prob_gt_5p0_f012_f036.png",
+          "maps/refs_ensemble/20261223_12Z/f012_f036/refs_snsq_max_f012_f036.png",
+          "maps/refs_ensemble/20261223_12Z/f012_f036/refs_snsq_mean_f012_f036.png"
         ]
       }
     },
     {
       "file": "manifest_ensemble_f024.json",
       "data": {
-        "updated_utc": "2026-12-22 22:53 UTC",
-        "synoptic_reference_utc": "2026-12-22 18:00 UTC",
+        "updated_utc": "2026-12-23 17:36 UTC",
+        "synoptic_reference_utc": "2026-12-23 12:00 UTC",
         "ensemble_24hr_step_offsets_hours": [
           24
         ],
         "maps": [
-          "maps/refs_ensemble/20261222_18Z/f024_f048/refs_prob_gt_0p5_f024_f048.png",
-          "maps/refs_ensemble/20261222_18Z/f024_f048/refs_prob_gt_1p0_f024_f048.png",
-          "maps/refs_ensemble/20261222_18Z/f024_f048/refs_prob_gt_2p0_f024_f048.png",
-          "maps/refs_ensemble/20261222_18Z/f024_f048/refs_prob_gt_3p0_f024_f048.png",
-          "maps/refs_ensemble/20261222_18Z/f024_f048/refs_prob_gt_5p0_f024_f048.png"
+          "maps/refs_ensemble/20261223_12Z/f024_f048/refs_prob_gt_0p5_f024_f048.png",
+          "maps/refs_ensemble/20261223_12Z/f024_f048/refs_prob_gt_1p0_f024_f048.png",
+          "maps/refs_ensemble/20261223_12Z/f024_f048/refs_prob_gt_2p0_f024_f048.png",
+          "maps/refs_ensemble/20261223_12Z/f024_f048/refs_prob_gt_3p0_f024_f048.png",
+          "maps/refs_ensemble/20261223_12Z/f024_f048/refs_prob_gt_5p0_f024_f048.png",
+          "maps/refs_ensemble/20261223_12Z/f024_f048/refs_snsq_max_f024_f048.png",
+          "maps/refs_ensemble/20261223_12Z/f024_f048/refs_snsq_mean_f024_f048.png"
         ]
       }
     },
     {
       "file": "manifest_ensemble_f036.json",
       "data": {
-        "updated_utc": "2026-12-22 23:06 UTC",
-        "synoptic_reference_utc": "2026-12-22 18:00 UTC",
+        "updated_utc": "2026-12-23 17:40 UTC",
+        "synoptic_reference_utc": "2026-12-23 12:00 UTC",
         "ensemble_24hr_step_offsets_hours": [
           36
         ],
         "maps": [
-          "maps/refs_ensemble/20261222_18Z/f036_f060/refs_prob_gt_0p5_f036_f060.png",
-          "maps/refs_ensemble/20261222_18Z/f036_f060/refs_prob_gt_1p0_f036_f060.png",
-          "maps/refs_ensemble/20261222_18Z/f036_f060/refs_prob_gt_2p0_f036_f060.png",
-          "maps/refs_ensemble/20261222_18Z/f036_f060/refs_prob_gt_3p0_f036_f060.png",
-          "maps/refs_ensemble/20261222_18Z/f036_f060/refs_prob_gt_5p0_f036_f060.png"
+          "maps/refs_ensemble/20261223_12Z/f036_f060/refs_prob_gt_0p5_f036_f060.png",
+          "maps/refs_ensemble/20261223_12Z/f036_f060/refs_prob_gt_1p0_f036_f060.png",
+          "maps/refs_ensemble/20261223_12Z/f036_f060/refs_prob_gt_2p0_f036_f060.png",
+          "maps/refs_ensemble/20261223_12Z/f036_f060/refs_prob_gt_3p0_f036_f060.png",
+          "maps/refs_ensemble/20261223_12Z/f036_f060/refs_prob_gt_5p0_f036_f060.png",
+          "maps/refs_ensemble/20261223_12Z/f036_f060/refs_snsq_max_f036_f060.png",
+          "maps/refs_ensemble/20261223_12Z/f036_f060/refs_snsq_mean_f036_f060.png"
         ]
       }
     },
