@@ -208,20 +208,38 @@ def generate_deterministic_plots(run_data: dict, out_root: str = "docs/maps") ->
     lats = np.asarray(run_data["lats"], dtype=np.float32)
     model_key = str(run_data["model_key"]).lower()
     init_dt = run_data["init_dt"]
-    out_dir = os.path.join(out_root, model_key, init_dt.strftime("%Y%m%d_%HZ"))
+    init_tag = init_dt.strftime("%Y%m%d_%HZ")
+    out_dir = os.path.join(out_root, model_key, init_tag)
     os.makedirs(out_dir, exist_ok=True)
 
+    steps = run_data.get("steps") or {}
+    fields = run_data.get("fields") or {}
+
     saved: list[str] = []
-    for fxx, field in sorted((run_data.get("fields") or {}).items()):
-        out_path = os.path.join(out_dir, f"{model_key}_snsq_f{int(fxx):03d}.png")
-        _plot_refs_snsq_stat(
-            lons,
-            lats,
-            field,
-            f"{model_key.upper()} SNSQ (>=0.25) | Init {init_dt:%Y-%m-%d %H}Z | F{int(fxx):03d}",
-            out_path,
-        )
-        saved.append(out_path)
+    if steps:
+        for fxx, diag in sorted(steps.items()):
+            if not isinstance(diag, dict) or "snsq" not in diag:
+                continue
+            out_path = os.path.join(out_dir, f"{model_key}_{init_tag}_snsq_f{int(fxx):03d}.png")
+            _plot_refs_snsq_stat(
+                lons,
+                lats,
+                diag["snsq"],
+                f"{model_key.upper()} SNSQ (>=0.25) | Init {init_dt:%Y-%m-%d %H}Z | F{int(fxx):03d}",
+                out_path,
+            )
+            saved.append(out_path)
+    else:
+        for fxx, field in sorted(fields.items()):
+            out_path = os.path.join(out_dir, f"{model_key}_{init_tag}_snsq_f{int(fxx):03d}.png")
+            _plot_refs_snsq_stat(
+                lons,
+                lats,
+                field,
+                f"{model_key.upper()} SNSQ (>=0.25) | Init {init_dt:%Y-%m-%d %H}Z | F{int(fxx):03d}",
+                out_path,
+            )
+            saved.append(out_path)
     return saved
 
 
@@ -230,7 +248,8 @@ def generate_snow_squall_outlook_plots(olk: dict, out_root: str) -> list[str]:
     lons = np.asarray(olk["lons"], dtype=np.float32)
     lats = np.asarray(olk["lats"], dtype=np.float32)
     init_tag = olk["init_dt"].strftime("%Y%m%d_%HZ")
-    out_dir = os.path.join(out_root, "outlook", init_tag)
+    base = out_root if os.path.basename(os.path.normpath(out_root)) == "outlook" else os.path.join(out_root, "outlook")
+    out_dir = os.path.join(base, init_tag)
     os.makedirs(out_dir, exist_ok=True)
 
     cat = np.ma.masked_where(olk["category"] <= 0, olk["category"])
