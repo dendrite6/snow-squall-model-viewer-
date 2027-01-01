@@ -262,19 +262,43 @@ def classify_outlook_categories(
     weighted_prob: np.ndarray,
     possible_thresh: float = OUTLOOK_POSSIBLE_THRESH,
     likely_thresh: float = OUTLOOK_LIKELY_THRESH,
+    likely_prob_gt2: np.ndarray | None = None,
+    likely_prob_gt3: np.ndarray | None = None,
 ) -> np.ndarray:
-    """Map weighted outlook probability into discrete categories (0, 1, 2)."""
+    """Map outlook probabilities into categories (0, 1, 2); Likely requires SNSQ > 2 and > 3."""
     cats = np.zeros(weighted_prob.shape, dtype=np.int32)
     cats = np.where(weighted_prob >= possible_thresh, 1, cats)
-    cats = np.where(weighted_prob >= likely_thresh, 2, cats)
+
+    if likely_prob_gt2 is not None and likely_prob_gt3 is not None:
+        gt2 = np.clip(np.nan_to_num(np.asarray(likely_prob_gt2, dtype=np.float32), nan=0.0), 0.0, 1.0)
+        gt3 = np.clip(np.nan_to_num(np.asarray(likely_prob_gt3, dtype=np.float32), nan=0.0), 0.0, 1.0)
+        likely_mask = (gt2 >= likely_thresh) & (gt3 >= likely_thresh)
+    elif likely_prob_gt2 is not None:
+        gt2 = np.clip(np.nan_to_num(np.asarray(likely_prob_gt2, dtype=np.float32), nan=0.0), 0.0, 1.0)
+        likely_mask = gt2 >= likely_thresh
+    elif likely_prob_gt3 is not None:
+        gt3 = np.clip(np.nan_to_num(np.asarray(likely_prob_gt3, dtype=np.float32), nan=0.0), 0.0, 1.0)
+        likely_mask = gt3 >= likely_thresh
+    else:
+        likely_mask = weighted_prob >= likely_thresh
+
+    cats = np.where(likely_mask, 2, cats)
     return cats
 
 
 def _derive_probs_from_det_runs(
     det_runs: dict, init_dt: datetime
-) -> tuple[np.ndarray | None, np.ndarray | None, dict[str, np.ndarray]]:
+) -> tuple[
+    np.ndarray | None,
+    np.ndarray | None,
+    dict[str, np.ndarray],
+    dict[str, np.ndarray],
+    dict[str, np.ndarray],
+]:
     ref_lons = ref_lats = None
     probs: dict[str, np.ndarray] = {}
+    probs_gt2: dict[str, np.ndarray] = {}
+    probs_gt3: dict[str, np.ndarray] = {}
 
     for run in det_runs.values():
         if not isinstance(run, dict):
@@ -289,29 +313,41 @@ def _derive_probs_from_det_runs(
                     probs.setdefault(day_tag, np.asarray(arr, dtype=np.float32))
 
     if ref_lons is None or ref_lats is None:
-        return None, None, probs
+        return None, None, probs, probs_gt2, probs_gt3
 
     for day_tag, start_hr, end_hr, _ in OUTLOOK_WINDOWS:
-        if day_tag in probs:
-            continue
         win_grids = []
+        win_gt2 = []
+        win_gt3 = []
         for run in det_runs.values():
             if not isinstance(run, dict):
                 continue
             run_init = run.get("init_dt") or init_dt
             steps = run.get("steps") or {}
             step_vals = []
+            step_gt2 = []
+            step_gt3 = []
             for fxx, diag in steps.items():
                 vhr = (run_init - init_dt).total_seconds() / 3600.0 + float(fxx)
                 if start_hr <= vhr < end_hr and isinstance(diag, dict) and "snsq" in diag:
                     snsq = np.asarray(diag["snsq"], dtype=np.float32)
                     step_vals.append((snsq >= 1.0).astype(np.float32))
+                    step_gt2.append((snsq > 2.0).astype(np.float32))
+                    step_gt3.append((snsq > 3.0).astype(np.float32))
             if step_vals:
                 win_grids.append(np.max(np.stack(step_vals, axis=0), axis=0))
-        if win_grids:
+            if step_gt2:
+                win_gt2.append(np.max(np.stack(step_gt2, axis=0), axis=0))
+            if step_gt3:
+                win_gt3.append(np.max(np.stack(step_gt3, axis=0), axis=0))
+        if day_tag not in probs and win_grids:
             probs[day_tag] = np.mean(np.stack(win_grids, axis=0), axis=0).astype(np.float32)
+        if win_gt2:
+            probs_gt2[day_tag] = np.mean(np.stack(win_gt2, axis=0), axis=0).astype(np.float32)
+        if win_gt3:
+            probs_gt3[day_tag] = np.mean(np.stack(win_gt3, axis=0), axis=0).astype(np.float32)
 
-    return ref_lons, ref_lats, probs
+    return ref_lons, ref_lats, probs, probs_gt2, probs_gt3
 
 
 def _extract_grid_and_probs(
@@ -321,18 +357,28 @@ def _extract_grid_and_probs(
     lats: np.ndarray | None,
     init_dt: datetime,
     allow_refetch: bool,
-) -> tuple[np.ndarray, np.ndarray, dict[str, np.ndarray]]:
+) -> tuple[
+    np.ndarray,
+    np.ndarray,
+    dict[str, np.ndarray],
+    dict[str, np.ndarray],
+    dict[str, np.ndarray],
+]:
     probs = dict(member_probs_by_window or {})
+    probs_gt2: dict[str, np.ndarray] = {}
+    probs_gt3: dict[str, np.ndarray] = {}
     grid_lons, grid_lats = lons, lats
 
     if isinstance(det_runs, dict) and det_runs:
-        dlon, dlat, dprobs = _derive_probs_from_det_runs(det_runs, init_dt)
+        dlon, dlat, dprobs, dgt2, dgt3 = _derive_probs_from_det_runs(det_runs, init_dt)
         if grid_lons is None:
             grid_lons = dlon
         if grid_lats is None:
             grid_lats = dlat
         for k, v in dprobs.items():
             probs.setdefault(k, v)
+        probs_gt2.update(dgt2)
+        probs_gt3.update(dgt3)
 
     if (not probs) and allow_refetch:
         from .ensemble import build_refs_24hr_ensemble_windows
@@ -350,9 +396,14 @@ def _extract_grid_and_probs(
                 grid_lons = np.asarray(win["lons"], dtype=np.float32)
             if grid_lats is None:
                 grid_lats = np.asarray(win["lats"], dtype=np.float32)
-            p_map = (win.get("probs") or {}).get(1.0)
+            win_probs = win.get("probs") or {}
+            p_map = win_probs.get(1.0)
             if p_map is not None:
                 probs[day_tag] = np.asarray(np.ma.filled(p_map, 0.0), dtype=np.float32)
+            if 2.0 in win_probs:
+                probs_gt2[day_tag] = np.asarray(np.ma.filled(win_probs[2.0], 0.0), dtype=np.float32)
+            if 3.0 in win_probs:
+                probs_gt3[day_tag] = np.asarray(np.ma.filled(win_probs[3.0], 0.0), dtype=np.float32)
 
     if grid_lons is None or grid_lats is None:
         lon_min, lon_max, lat_min, lat_max = MAP_EXTENT
@@ -361,7 +412,13 @@ def _extract_grid_and_probs(
             np.linspace(lat_min, lat_max, 240),
         )
 
-    return np.asarray(grid_lons, dtype=np.float32), np.asarray(grid_lats, dtype=np.float32), probs
+    return (
+        np.asarray(grid_lons, dtype=np.float32),
+        np.asarray(grid_lats, dtype=np.float32),
+        probs,
+        probs_gt2,
+        probs_gt3,
+    )
 
 
 def build_snow_squall_outlooks(
@@ -384,7 +441,7 @@ def build_snow_squall_outlooks(
         return []
 
     det_dict = det_runs if isinstance(det_runs, dict) else None
-    grid_lons, grid_lats, probs_by_window = _extract_grid_and_probs(
+    grid_lons, grid_lats, probs_by_window, probs_gt2, probs_gt3 = _extract_grid_and_probs(
         det_dict, member_probs_by_window, lons, lats, init_dt, allow_refetch
     )
     if not probs_by_window:
@@ -409,7 +466,19 @@ def build_snow_squall_outlooks(
             continue
 
         weighted_prob = apply_signed_climatology_weighting(raw_prob, weight_field)
-        category = classify_outlook_categories(weighted_prob)
+        gt2_raw = probs_gt2.get(day_tag)
+        gt3_raw = probs_gt3.get(day_tag)
+        weighted_gt2 = (
+            apply_signed_climatology_weighting(gt2_raw, weight_field) if gt2_raw is not None else None
+        )
+        weighted_gt3 = (
+            apply_signed_climatology_weighting(gt3_raw, weight_field) if gt3_raw is not None else None
+        )
+        category = classify_outlook_categories(
+            weighted_prob,
+            likely_prob_gt2=weighted_gt2,
+            likely_prob_gt3=weighted_gt3,
+        )
 
         outputs.append(
             {
