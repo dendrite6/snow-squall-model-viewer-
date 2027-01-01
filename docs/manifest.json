@@ -245,8 +245,8 @@
     {
       "file": "manifest_outlook_06z.json",
       "data": {
-        "updated_utc": "2026-12-31 12:40 UTC",
-        "synoptic_reference_utc": "2026-12-31 06:00 UTC",
+        "updated_utc": "2027-01-01 12:24 UTC",
+        "synoptic_reference_utc": "2027-01-01 06:00 UTC",
         "ensemble_24hr_step_offsets_hours": [
           0,
           12,
@@ -254,8 +254,8 @@
           36
         ],
         "maps": [
-          "maps/outlook/06z/outlook/20261231_06Z/snsq_outlook_day1_20261231_06Z.png",
-          "maps/outlook/06z/outlook/20261231_06Z/snsq_outlook_day2_20261231_06Z.png"
+          "maps/outlook/06z/outlook/20270101_06Z/snsq_outlook_day1_20270101_06Z.png",
+          "maps/outlook/06z/outlook/20270101_06Z/snsq_outlook_day2_20270101_06Z.png"
         ]
       }
     },
