@@ -203,10 +203,18 @@ jobs:
           merge-multiple: true
           path: .
 
-      - name: Inspect downloaded files and merge core manifests
+      - name: Normalize unpacked maps into docs/maps and merge core manifests
         run: |
           echo "[INFO] Top-level docs/ entries:"
           ls -la docs || true
+          if [ -d "maps" ]; then
+            echo "[INFO] Syncing unpacked maps/ into docs/maps/..."
+            mkdir -p docs/maps
+            cp -a maps/. docs/maps/
+            rm -rf maps
+          fi
+          echo "[INFO] Sample PNGs under docs/maps:"
+          find docs/maps -maxdepth 4 -name '*.png' | head -n 20 || true
           python -u -c '
           import glob, json, os, sys
           raw_paths = glob.glob("docs/manifest_*.json") + glob.glob("manifest_*.json")
@@ -357,8 +365,14 @@ jobs:
           merge-multiple: true
           path: .
 
-      - name: Merge outlook fragment into docs/manifest.json
+      - name: Normalize unpacked outlook maps and merge fragment into docs/manifest.json
         run: |
+          if [ -d "maps/outlook" ]; then
+            echo "[INFO] Syncing unpacked maps/outlook/ into docs/maps/outlook/..."
+            mkdir -p docs/maps/outlook
+            cp -a maps/outlook/. docs/maps/outlook/
+            rm -rf maps
+          fi
           python -u -c '
           import glob, json, os, sys
           raw_paths = glob.glob("docs/manifest_outlook_*.json") + glob.glob("manifest_outlook_*.json")
